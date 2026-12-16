@@ -335,9 +335,6 @@ button { cursor: pointer; }
 .stat-value { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .stat-num {
   font-family: var(--font-head); font-weight: 700; font-size: clamp(38px, 11vw, 52px); line-height: 1;
-  /* highlighter stroke in the card's accent colour */
-  background: linear-gradient(transparent 58%, var(--accent) 58%, var(--accent) 90%, transparent 90%);
-  padding: 0 4px; margin-left: -4px; border-radius: 4px;
 }
 .stat-unit { font-weight: 700; font-size: clamp(14px, 3.9vw, 18px); color: var(--ink-soft); }
 .stat-sub { margin-top: 14px; font-weight: 600; font-size: clamp(13px, 3.6vw, 16px); line-height: 1.4; color: var(--ink-soft); }
