@@ -5,7 +5,7 @@ import { ICONS, AVATAR, esc } from './ui.js';
 import { MILESTONES, dayStateLabel, STATUS } from './calc.js';
 import { STATES, builtinYears } from './holidays.js';
 import { t, getLang, holidayName, stateName } from './i18n.js';
-import { groupTodos, todoStats, todoSection, FILTERS, SORTS } from './todos.js';
+import { groupTodos, todoStats, todoSection, sortTodos, FILTERS, SORTS } from './todos.js';
 import { PRIORITIES, CATEGORIES } from './store.js';
 import * as D from './dates.js';
 
@@ -241,18 +241,8 @@ export function dashboardView(ctx) {
   </section>
 
   <div class="grid2">
-    <section class="card">
-      <h3>${t('dash.summary')}</h3>
-      <dl class="kv">
-        <dt>${t('dash.calPeriod')}</dt><dd>${t('common.days', { n: r.calendarDays })}</dd>
-        <dt>${t('dash.weekends')}</dt><dd>− ${t('common.days', { n: r.weekendCount })}</dd>
-        <dt>${t('dash.baseDays')}</dt><dd>${t('common.days', { n: r.weekdaysCount })}</dd>
-        <dt>${t('dash.holsOnWork')}</dt><dd>− ${t('common.days', { n: holCount })}</dd>
-        <dt class="total">${t('dash.netDays')}</dt><dd class="total">${t('common.days', { n: r.totalWorking })}</dd>
-        <dt>${t('dash.workWeeksDiv', { d: r.daysPerWeek })}</dt><dd>${t('common.weeks', { n: fmtNum(r.workingWeeksTotal) })}</dd>
-        <dt>${t('dash.calWeeks')}</dt><dd>${t('common.weeks', { n: r.calendarWeeksTotal })}</dd>
-        <dt>${t('dash.calDaysLeft')}</dt><dd>${t('common.days', { n: r.calendarDaysLeft })}</dd>
-      </dl>
+    <section class="card dash-todos" id="dash-todos">
+      ${dashTodos(state.todos || [], ctx.today)}
     </section>
     <section class="card">
       <h3>${t('dash.today', { date: D.formatShort(ctx.today) })}</h3>
@@ -641,6 +631,21 @@ function todoCard(td, today) {
       <button type="button" class="icon-btn" data-todo-del="${esc(td.id)}" title="${t('common.delete')}" aria-label="${t('todo.delAria', { title })}">${ICONS.trash}</button>
     </div>
   </article>`;
+}
+
+/** Dashboard mini to-do list: the next pending tasks, soonest due first. */
+function dashTodos(todos, today) {
+  const pending = sortTodos(todos.filter((x) => !x.done), 'due', getLang());
+  const shown = pending.slice(0, 5);
+  const more = pending.length - shown.length;
+  return `<div class="dash-todos-head">
+      <h3>${t('tab.tugasan')}</h3>
+      <button type="button" class="btn btn-pink btn-sm" data-action="todo-add">${ICONS.plus} ${t('dash.todoAdd')}</button>
+    </div>
+    ${shown.length
+      ? `<div class="todo-list">${shown.map((td) => todoCard(td, today)).join('')}</div>`
+      : `<div class="todo-empty-mini muted small">${todos.length ? t('dash.todoAllDone') : t('dash.todoNone')}</div>`}
+    <button type="button" class="btn btn-sm dash-todos-all" data-tab="tugasan">${more > 0 ? t('dash.todoMore', { n: more }) : t('dash.todoViewAll')} →</button>`;
 }
 
 /** Add / edit task form (inside the shared modal). */

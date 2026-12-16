@@ -658,3 +658,11 @@ button.cell:hover { transform: scale(1.06); z-index: 2; }
 .req { color: var(--danger); }
 [data-todo-form] .modal-foot { position: sticky; bottom: -18px; z-index: 1; background: var(--white); margin: 0 -18px -18px; padding: 12px 18px 18px !important; border-top: 2px dashed var(--grey); }
 .lang-opts .opt { font-size: 16px; }
+
+/* Dashboard mini to-do list */
+.dash-todos { display: flex; flex-direction: column; }
+.dash-todos-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.dash-todos-head h3 { margin: 0; }
+.dash-todos .todo-list { display: grid; gap: 10px; }
+.todo-empty-mini { padding: 18px 14px; border: 2px dashed var(--grey-line); border-radius: 14px; background: var(--cream); text-align: center; font-weight: 700; }
+.dash-todos-all { margin-top: 14px; align-self: flex-start; }
