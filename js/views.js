@@ -1,34 +1,49 @@
 // View builders: turn app state + calculation results into HTML strings.
 // No state is changed here; app.js wires the events.
+// All interface text comes from i18n.js (t); user-entered text is escaped, never translated.
 import { ICONS, AVATAR, esc } from './ui.js';
-import { MILESTONES, DAY_STATE_LABEL, STATUS } from './calc.js';
+import { MILESTONES, dayStateLabel, STATUS } from './calc.js';
 import { STATES, builtinYears } from './holidays.js';
+import { t, getLang, holidayName, stateName } from './i18n.js';
+import { groupTodos, todoStats, todoSection, FILTERS, SORTS } from './todos.js';
+import { PRIORITIES, CATEGORIES } from './store.js';
 import * as D from './dates.js';
 
 export const TABS = [
-  { id: 'dashboard', label: 'Dashboard', icon: 'home' },
-  { id: 'checklist', label: 'Checklist', icon: 'list' },
-  { id: 'kalendar', label: 'Kalendar', icon: 'calendar' },
-  { id: 'cuti', label: 'Cuti Umum', icon: 'flag' },
-  { id: 'tetapan', label: 'Tetapan', icon: 'gear' },
+  { id: 'dashboard', icon: 'home' },
+  { id: 'checklist', icon: 'list' },
+  { id: 'kalendar', icon: 'calendar' },
+  { id: 'cuti', icon: 'flag' },
+  { id: 'tugasan', icon: 'clipboard' },
+  { id: 'tetapan', icon: 'gear' },
 ];
 
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+const hnames = (names) => names.map((n) => esc(holidayName(n)));
 
-export function weekendLabel(days) {
-  const sorted = WEEK_ORDER.filter((d) => days.includes(d));
-  if (!sorted.length) return 'Tiada hujung minggu';
-  return 'Cuti ' + sorted.map((d) => D.DAYS_MS[d]).join(' & ');
+/** "Sabtu & Ahad" / "Saturday & Sunday" */
+export function weekendDaysText(days) {
+  return WEEK_ORDER.filter((d) => days.includes(d)).map((d) => D.dayName(d)).join(t('week.and'));
 }
 
-/** "Ahmad" -> "AHMAD'S INTERNSHIP MISSION!" (CSS upper-cases it). */
+export function weekendLabel(days) {
+  const txt = weekendDaysText(days);
+  return txt ? t('week.off', { days: txt }) : t('week.none');
+}
+
+/** BM: "MISI INTERN AHMAD!", EN: "AHMAD'S INTERNSHIP MISSION!" (CSS upper-cases it). */
 export function missionTitle(name) {
-  const n = String(name || '').trim();
-  if (!n) return 'Internship Mission!';
-  return `${n}${/s$/i.test(n) ? "'" : "'s"} Internship Mission!`;
+  return t('hero.mission', { name: String(name || '').trim() });
 }
 
 const fmtNum = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+
+/** BM | EN segmented switch (header and login page). */
+export function langToggle() {
+  const l = getLang();
+  const b = (code, label) => `<button type="button" data-lang="${code}" aria-pressed="${l === code}" lang="${code}">${label}</button>`;
+  return `<div class="lang-toggle" role="group" aria-label="${t('lang.switch')}">${b('ms', 'BM')}${b('en', 'EN')}</div>`;
+}
 
 /* ---------------- Header ---------------- */
 export function heroView(ctx) {
@@ -36,10 +51,10 @@ export function heroView(ctx) {
   const { state, result, stateInfo, today } = ctx;
   const s = state.settings;
   const hasDates = result.valid;
-  const meta = hasDates
-    ? `${D.formatShort(s.startDate)} – ${D.formatShort(s.endDate)} • ${esc(stateInfo.name)} (${weekendLabel(s.weekendDays)})`
-    : `Tetapkan tarikh mula &amp; tamat latihan untuk mula • ${esc(stateInfo.name)} (${weekendLabel(s.weekendDays)})`;
+  const where = `${esc(stateName(stateInfo))} (${esc(weekendLabel(s.weekendDays))})`;
+  const meta = hasDates ? `${D.formatShort(s.startDate)} – ${D.formatShort(s.endDate)} • ${where}` : `${t('hero.setDates')} • ${where}`;
   return `<div class="hero-inner">
+    ${langToggle()}
     <div class="hero-top">
       <div class="avatar">${AVATAR}</div>
       <div class="hero-text">
@@ -47,13 +62,13 @@ export function heroView(ctx) {
         <div class="company-pill" id="hero-company" ${s.company.trim() ? '' : 'hidden'}>${esc(s.company)}</div>
         <div class="hero-meta" id="hero-meta">${meta}</div>
         <div class="pill-row">
-        ${hasDates ? `<div class="status-pill status-${result.status}" id="status-pill"><span class="status-dot"></span>${result.statusLabel}${result.status === STATUS.NOT_STARTED ? ` · ${result.daysUntilStart} hari lagi` : ''}</div>` : ''}
+        ${hasDates ? `<div class="status-pill status-${result.status}" id="status-pill"><span class="status-dot"></span>${result.statusLabel}${result.status === STATUS.NOT_STARTED ? ` · ${t('hero.daysToGo', { n: result.daysUntilStart })}` : ''}</div>` : ''}
         ${syncPill(ctx.sync)}
         </div>
       </div>
     </div>
     <div class="hero-actions">
-      <button type="button" class="btn btn-yellow" data-action="export-csv" ${hasDates ? '' : 'disabled'}>${ICONS.download} Eksport CSV</button>
+      <button type="button" class="btn btn-yellow" data-action="export-csv" ${hasDates ? '' : 'disabled'}>${ICONS.download} ${t('hero.exportCsv')}</button>
       <button type="button" class="btn" data-action="reset">${ICONS.reset} Reset (${D.formatDayMonth(today)})</button>
     </div>
   </div>`;
@@ -62,90 +77,86 @@ export function heroView(ctx) {
 /* Hero while logged out / loading: same banner, no actions. */
 function heroGateView(ctx) {
   return `<div class="hero-inner">
+    ${langToggle()}
     <div class="hero-top">
       <div class="avatar">${AVATAR}</div>
       <div class="hero-text">
-        <h1 id="hero-title">Internship Mission!</h1>
-        <div class="company-pill">Penjejak Latihan Industri</div>
-        <div class="hero-meta">${ctx.screen === 'loading' ? 'Memuatkan data anda…' : 'Log masuk untuk menyegerak progres anda di semua peranti'}</div>
+        <h1 id="hero-title">${esc(missionTitle(''))}</h1>
+        <div class="company-pill">${t('app.tracker')}</div>
+        <div class="hero-meta">${ctx.screen === 'loading' ? t('hero.loading') : t('hero.loginPrompt')}</div>
       </div>
     </div>
   </div>`;
 }
 
-const SYNC_LABEL = {
-  synced: ['☁️', 'Disegerak'],
-  syncing: ['⏳', 'Menyegerak…'],
-  offline: ['📴', 'Luar talian'],
-  error: ['⚠️', 'Ralat segerak'],
-  local: ['💾', 'Peranti ini sahaja'],
-};
+const SYNC_ICON = { synced: '☁️', syncing: '⏳', offline: '📴', error: '⚠️', local: '💾' };
+export const syncLabel = (status) => t(`sync.${SYNC_ICON[status] ? status : 'syncing'}`);
 
 /** Small cloud status pill (also updated in place by app.js). */
 export function syncPill(sync) {
   if (!sync) return '';
-  const [icon, label] = SYNC_LABEL[sync.status] || SYNC_LABEL.syncing;
-  const extra = sync.pending && sync.status !== 'synced' ? ` · ${sync.pending} menunggu` : '';
-  const title = sync.status === 'error' && sync.error ? sync.error : sync.lastSyncedAt ? `Terakhir disegerak ${sync.lastSyncedAt.toLocaleTimeString()}` : '';
-  return `<button type="button" class="status-pill sync-pill sync-${sync.status}" id="sync-pill" data-action="sync-info" title="${esc(title)}"><span aria-hidden="true">${icon}</span> ${label}${extra}</button>`;
+  const status = SYNC_ICON[sync.status] ? sync.status : 'syncing';
+  const extra = sync.pending && status !== 'synced' ? ` · ${t('sync.pending', { n: sync.pending })}` : '';
+  const title = status === 'error' && sync.error ? sync.error : sync.lastSyncedAt ? t('sync.last', { time: sync.lastSyncedAt.toLocaleTimeString(getLang() === 'en' ? 'en-GB' : 'ms-MY') }) : '';
+  return `<button type="button" class="status-pill sync-pill sync-${status}" id="sync-pill" data-action="sync-info" title="${esc(title)}"><span aria-hidden="true">${SYNC_ICON[status]}</span> ${syncLabel(status)}${extra}</button>`;
 }
 
 /* ---------------- Auth screens ---------------- */
 export function authView(mode, opts = {}) {
   const { message = '', error = '', email = '', allowLocal = true } = opts;
   const tab = (id, label) => `<button type="button" class="chip" data-auth-mode="${id}" aria-pressed="${mode === id}">${label}</button>`;
-  const emailField = (id) => `<div class="field"><label for="${id}">E-mel</label><input class="input" type="email" id="${id}" name="email" autocomplete="email" inputmode="email" required value="${esc(email)}"></div>`;
+  const emailField = (id) => `<div class="field"><label for="${id}">${t('auth.email')}</label><input class="input" type="email" id="${id}" name="email" autocomplete="email" inputmode="email" required value="${esc(email)}"></div>`;
   let form = '';
   if (mode === 'login') {
     form = `<form data-form="login" novalidate>
       ${emailField('auth-email')}
-      <div class="field"><label for="auth-password">Kata Laluan</label><input class="input" type="password" id="auth-password" name="password" autocomplete="current-password" required></div>
-      <button type="submit" class="btn btn-yellow btn-block" data-submit>${ICONS.checkDark}<span>Log Masuk</span></button>
-      <button type="button" class="linkish" data-auth-mode="forgot">Lupa kata laluan?</button>
+      <div class="field"><label for="auth-password">${t('auth.password')}</label><input class="input" type="password" id="auth-password" name="password" autocomplete="current-password" required></div>
+      <button type="submit" class="btn btn-yellow btn-block" data-submit>${ICONS.checkDark}<span>${t('auth.login')}</span></button>
+      <button type="button" class="linkish" data-auth-mode="forgot">${t('auth.forgotLink')}</button>
     </form>`;
   } else if (mode === 'register') {
     form = `<form data-form="register" novalidate>
-      <div class="field"><label for="auth-student">Student Name</label><input class="input" type="text" id="auth-student" name="studentName" autocomplete="name" maxlength="60" required placeholder="cth. Ahmad" value="${esc(opts.studentName || '')}"></div>
-      <div class="field"><label for="auth-company">Company / Organisation Name</label><input class="input" type="text" id="auth-company" name="company" autocomplete="organization" maxlength="100" required placeholder="cth. ABC Technology Sdn. Bhd." value="${esc(opts.company || '')}"></div>
-      <div class="field"><label for="auth-state">Negeri Tempat Latihan</label><select class="input" id="auth-state" name="stateCode" required>${STATES.map((st) => `<option value="${st.code}" ${st.code === (opts.stateCode || 'JHR') ? 'selected' : ''}>${esc(st.name)}</option>`).join('')}</select>
-        <span class="muted small" style="font-weight:700">Cuti umum dan hari hujung minggu ikut negeri ini. Boleh ditukar kemudian di Tetapan.</span></div>
+      <div class="field"><label for="auth-student">${t('auth.student')}</label><input class="input" type="text" id="auth-student" name="studentName" autocomplete="name" maxlength="60" required placeholder="${t('auth.studentPh')}" value="${esc(opts.studentName || '')}"></div>
+      <div class="field"><label for="auth-company">${t('auth.company')}</label><input class="input" type="text" id="auth-company" name="company" autocomplete="organization" maxlength="100" required placeholder="${t('auth.companyPh')}" value="${esc(opts.company || '')}"></div>
+      <div class="field"><label for="auth-state">${t('auth.state')}</label><select class="input" id="auth-state" name="stateCode" required>${STATES.map((st) => `<option value="${st.code}" ${st.code === (opts.stateCode || 'JHR') ? 'selected' : ''}>${esc(stateName(st))}</option>`).join('')}</select>
+        <span class="muted small" style="font-weight:700">${t('auth.stateHint')}</span></div>
       ${emailField('auth-email')}
-      <div class="field"><label for="auth-password">Kata Laluan</label><input class="input" type="password" id="auth-password" name="password" autocomplete="new-password" minlength="8" required>
-        <span class="muted small" style="font-weight:700">Sekurang-kurangnya 8 aksara.</span></div>
-      <div class="field"><label for="auth-password2">Sahkan Kata Laluan</label><input class="input" type="password" id="auth-password2" name="password2" autocomplete="new-password" required></div>
-      <button type="submit" class="btn btn-pink btn-block" data-submit>${ICONS.plus}<span>Daftar Akaun</span></button>
+      <div class="field"><label for="auth-password">${t('auth.password')}</label><input class="input" type="password" id="auth-password" name="password" autocomplete="new-password" minlength="8" required>
+        <span class="muted small" style="font-weight:700">${t('auth.minChars', { n: 8 })}</span></div>
+      <div class="field"><label for="auth-password2">${t('auth.password2')}</label><input class="input" type="password" id="auth-password2" name="password2" autocomplete="new-password" required></div>
+      <button type="submit" class="btn btn-pink btn-block" data-submit>${ICONS.plus}<span>${t('auth.createAccount')}</span></button>
     </form>`;
   } else {
     form = `<form data-form="forgot" novalidate>
-      <p class="muted small" style="margin-top:0;font-weight:700">Masukkan e-mel akaun anda. Kami akan hantar pautan untuk menetapkan kata laluan baharu.</p>
+      <p class="muted small" style="margin-top:0;font-weight:700">${t('auth.forgotText')}</p>
       ${emailField('auth-email')}
-      <button type="submit" class="btn btn-turq btn-block" data-submit>${ICONS.download}<span>Hantar Pautan</span></button>
-      <button type="button" class="linkish" data-auth-mode="login">← Kembali ke log masuk</button>
+      <button type="submit" class="btn btn-turq btn-block" data-submit>${ICONS.download}<span>${t('auth.sendLink')}</span></button>
+      <button type="button" class="linkish" data-auth-mode="login">${t('auth.backToLogin')}</button>
     </form>`;
   }
   return `<div class="view auth-wrap">
     <section class="card auth-card">
-      <h3>${mode === 'register' ? 'Daftar Misi Baharu! ✨' : mode === 'forgot' ? 'Lupa Kata Laluan' : 'Selamat Kembali! 👋'}</h3>
-      ${mode !== 'forgot' ? `<div class="toolbar">${tab('login', 'Log Masuk')}${tab('register', 'Daftar')}</div>` : ''}
+      <h3>${mode === 'register' ? t('auth.titleRegister') : mode === 'forgot' ? t('auth.titleForgot') : t('auth.titleLogin')}</h3>
+      ${mode !== 'forgot' ? `<div class="toolbar">${tab('login', t('auth.login'))}${tab('register', t('auth.register'))}</div>` : ''}
       <div class="notice error" data-auth-error role="alert" ${error ? '' : 'hidden'}>${esc(error)}</div>
       <div class="notice ok" data-auth-msg role="status" ${message ? '' : 'hidden'}>${message}</div>
       ${form}
     </section>
     ${allowLocal ? `<section class="card auth-local">
-      <h3>Guna tanpa akaun?</h3>
-      <p class="muted small" style="margin-top:0;font-weight:700">Data hanya disimpan dalam pelayar ini dan tidak disegerak ke peranti lain. Anda boleh log masuk kemudian dan memindahkan data ke awan.</p>
-      <button type="button" class="btn btn-sm" data-action="use-local">${ICONS.home} Teruskan tanpa akaun</button>
+      <h3>${t('auth.localTitle')}</h3>
+      <p class="muted small" style="margin-top:0;font-weight:700">${t('auth.localText')}</p>
+      <button type="button" class="btn btn-sm" data-action="use-local">${ICONS.home} ${t('auth.localBtn')}</button>
     </section>` : ''}
   </div>`;
 }
 
-export function loadingView(text = 'Memuatkan data awan…') {
+export function loadingView(text = t('auth.loadingCloud')) {
   return `<div class="view"><section class="card empty"><div class="spinner" aria-hidden="true"></div><p>${esc(text)}</p></section></div>`;
 }
 
 export function tabsView(active) {
   return `<div class="tabs-inner">${TABS.map(
-    (t) => `<button type="button" class="tab" data-tab="${t.id}" ${t.id === active ? 'aria-current="page"' : ''}>${ICONS[t.icon]}<span>${t.label}</span></button>`
+    (tb) => `<button type="button" class="tab" data-tab="${tb.id}" ${tb.id === active ? 'aria-current="page"' : ''}>${ICONS[tb.icon]}<span>${t('tab.' + tb.id)}</span></button>`
   ).join('')}</div>`;
 }
 
@@ -154,8 +165,8 @@ export function setupView(ctx) {
   const s = ctx.state.settings;
   const errs = s.startDate || s.endDate ? ctx.result.errors : [];
   return `<section class="card setup view">
-    <h3>Mula Misi! 🚀</h3>
-    <div class="bubble">Hanya dua perkara diperlukan: <u>tarikh mula</u> dan <u>tarikh tamat</u> latihan industri. Semua yang lain dikira secara automatik.</div>
+    <h3>${t('setup.title')}</h3>
+    <div class="bubble">${t('setup.bubble')}</div>
     ${datesForm(s, errs, 'setup')}
   </section>`;
 }
@@ -163,14 +174,14 @@ export function setupView(ctx) {
 function datesForm(s, errors, id) {
   return `<form id="${id}-form" data-form="dates" novalidate>
     <div class="row">
-      <div class="field"><label for="${id}-start">Tarikh Mula</label>
+      <div class="field"><label for="${id}-start">${t('dates.start')}</label>
         <input class="input" type="date" id="${id}-start" name="startDate" value="${esc(s.startDate)}" required></div>
-      <div class="field"><label for="${id}-end">Tarikh Tamat</label>
+      <div class="field"><label for="${id}-end">${t('dates.end')}</label>
         <input class="input" type="date" id="${id}-end" name="endDate" value="${esc(s.endDate)}" required></div>
     </div>
     <div class="err-text" data-errors>${errors.map(esc).join('<br>')}</div>
     <div class="muted small" data-preview style="margin:6px 0 14px;font-weight:700"></div>
-    <button type="submit" class="btn btn-yellow">${ICONS.checkDark} Simpan Tarikh</button>
+    <button type="submit" class="btn btn-yellow">${ICONS.checkDark} ${t('dates.save')}</button>
   </form>`;
 }
 
@@ -195,10 +206,10 @@ export function dashboardView(ctx) {
   return `<div class="view">
   <section class="card" aria-labelledby="prog-title">
     <div class="progress-head">
-      <div><span class="label" id="prog-title">Progres Misi</span><div class="now">Sekarang: <span id="ms-now">${esc(MILESTONES[r.milestoneIndex].label)}</span>${nextMs ? ` · <span class="muted">${daysToNext} hari lagi ke ${esc(nextMs.label)}</span>` : ''}</div></div>
+      <div><span class="label" id="prog-title">${t('dash.progress')}</span><div class="now">${t('dash.now')} <span id="ms-now">${esc(MILESTONES[r.milestoneIndex].label)}</span>${nextMs ? ` · <span class="muted">${esc(t('dash.toNext', { n: daysToNext, ms: nextMs.label }))}</span>` : ''}</div></div>
       <div class="big-pct"><span data-count="percent" data-dec="1">${r.percent.toFixed(1)}</span>%</div>
     </div>
-    <div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${r.percent}" aria-label="Progres latihan">
+    <div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${r.percent}" aria-label="${t('dash.progressAria')}">
       <div class="fill ${r.percent <= 0 ? 'zero' : ''}" id="fill" data-pct="${r.percent}"></div>
       <div class="ticks"><i style="left:25%"></i><i style="left:50%"></i><i style="left:75%"></i></div>
       <div class="pct-label">${r.percent.toFixed(1)}%</div>
@@ -206,82 +217,82 @@ export function dashboardView(ctx) {
     <div class="milestones">${ms}</div>
   </section>
 
-  <section class="stats" aria-label="Statistik">
+  <section class="stats" aria-label="${t('dash.stats')}">
     <article class="stat yellow" id="card-baki-hari">
-      <div class="stat-head"><div class="stat-label">Baki Hari</div><span class="badge black">Misi</span></div>
-      <div class="stat-value"><span class="stat-num" data-count="remaining">${r.remaining}</span><span class="stat-unit">hari lagi</span></div>
-      <div class="stat-sub">Tolak ${esc(weekendLabel(state.settings.weekendDays).replace('Cuti ', ''))} &amp; ${holCount} cuti umum</div>
+      <div class="stat-head"><div class="stat-label">${t('dash.daysLeft')}</div><span class="badge black">${t('dash.mission')}</span></div>
+      <div class="stat-value"><span class="stat-num" data-count="remaining">${r.remaining}</span><span class="stat-unit">${t('dash.daysLeftUnit')}</span></div>
+      <div class="stat-sub">${t('dash.excl', { days: esc(weekendDaysText(state.settings.weekendDays) || '-'), n: holCount })}</div>
     </article>
     <article class="stat" id="card-hari-selesai">
-      <div class="stat-head"><div class="stat-label red">Hari Selesai</div><span class="check-box">${ICONS.check}</span></div>
-      <div class="stat-value"><span class="stat-num red" data-count="completed">${r.completed}</span><span class="stat-unit">/ ${r.totalWorking} hari</span></div>
-      <div class="stat-sub">Cuti Rehat / MC: ${r.leave} hari${r.missed ? `<small>Tidak hadir: ${r.missed} hari</small>` : ''}</div>
+      <div class="stat-head"><div class="stat-label red">${t('dash.daysDone')}</div><span class="check-box">${ICONS.check}</span></div>
+      <div class="stat-value"><span class="stat-num red" data-count="completed">${r.completed}</span><span class="stat-unit">${t('dash.ofDays', { n: r.totalWorking })}</span></div>
+      <div class="stat-sub">${t('dash.leave', { n: r.leave })}${r.missed ? `<small>${t('dash.absent', { n: r.missed })}</small>` : ''}</div>
     </article>
     <article class="stat" id="card-baki-minggu">
-      <div class="stat-head"><div class="stat-label turq">Baki Minggu</div><span class="badge turq">${esc(MILESTONES[Math.min(r.milestoneIndex + 1, 4)].label.replace('!', ''))}</span></div>
-      <div class="stat-value"><span class="stat-num" data-count="weeks" data-dec="${Number.isInteger(r.workingWeeksRemaining) ? 0 : 1}">${fmtNum(r.workingWeeksRemaining)}</span><span class="stat-unit">minggu kerja</span></div>
-      <div class="stat-sub">${weekLine(r)}<small>${r.calendarWeeksRemaining} minggu kalendar lagi · ${r.daysPerWeek} hari kerja/minggu</small></div>
+      <div class="stat-head"><div class="stat-label turq">${t('dash.weeksLeft')}</div><span class="badge turq">${esc(MILESTONES[Math.min(r.milestoneIndex + 1, 4)].label.replace('!', ''))}</span></div>
+      <div class="stat-value"><span class="stat-num" data-count="weeks" data-dec="${Number.isInteger(r.workingWeeksRemaining) ? 0 : 1}">${fmtNum(r.workingWeeksRemaining)}</span><span class="stat-unit">${t('dash.workWeeks')}</span></div>
+      <div class="stat-sub">${weekLine(r)}<small>${t('dash.calWeeksLeft', { n: r.calendarWeeksRemaining, d: r.daysPerWeek })}</small></div>
     </article>
     <article class="stat pink" id="card-cuti-umum">
-      <div class="stat-head"><div class="stat-label">Cuti Umum</div><span class="badge">${esc(stateInfo.name.replace('WP ', ''))}</span></div>
-      <div class="stat-value"><span class="stat-num" data-count="hols">${holCount}</span><span class="stat-unit">hari cuti</span></div>
-      <div class="stat-sub">${r.weekdaysCount} hari asal → ${r.totalWorking} hari bersih${r.holidaysOnWeekends.length ? `<small>+${r.holidaysOnWeekends.length} jatuh pada hujung minggu</small>` : ''}</div>
+      <div class="stat-head"><div class="stat-label">${t('dash.hols')}</div><span class="badge">${esc(stateName(stateInfo).replace(/^(WP|FT) /, ''))}</span></div>
+      <div class="stat-value"><span class="stat-num" data-count="hols">${holCount}</span><span class="stat-unit">${t('dash.holsUnit')}</span></div>
+      <div class="stat-sub">${t('dash.baseToNet', { a: r.weekdaysCount, b: r.totalWorking })}${r.holidaysOnWeekends.length ? `<small>${t('dash.onWeekends', { n: r.holidaysOnWeekends.length })}</small>` : ''}</div>
     </article>
   </section>
 
   <div class="grid2">
     <section class="card">
-      <h3>Ringkasan Tempoh</h3>
+      <h3>${t('dash.summary')}</h3>
       <dl class="kv">
-        <dt>Tempoh kalendar</dt><dd>${r.calendarDays} hari</dd>
-        <dt>Hujung minggu</dt><dd>− ${r.weekendCount} hari</dd>
-        <dt>Hari asal (tanpa hujung minggu)</dt><dd>${r.weekdaysCount} hari</dd>
-        <dt>Cuti umum (hari bekerja)</dt><dd>− ${holCount} hari</dd>
-        <dt class="total">Hari bekerja bersih</dt><dd class="total">${r.totalWorking} hari</dd>
-        <dt>Minggu kerja (÷${r.daysPerWeek})</dt><dd>${fmtNum(r.workingWeeksTotal)} minggu</dd>
-        <dt>Minggu kalendar</dt><dd>${r.calendarWeeksTotal} minggu</dd>
-        <dt>Baki hari kalendar</dt><dd>${r.calendarDaysLeft} hari</dd>
+        <dt>${t('dash.calPeriod')}</dt><dd>${t('common.days', { n: r.calendarDays })}</dd>
+        <dt>${t('dash.weekends')}</dt><dd>− ${t('common.days', { n: r.weekendCount })}</dd>
+        <dt>${t('dash.baseDays')}</dt><dd>${t('common.days', { n: r.weekdaysCount })}</dd>
+        <dt>${t('dash.holsOnWork')}</dt><dd>− ${t('common.days', { n: holCount })}</dd>
+        <dt class="total">${t('dash.netDays')}</dt><dd class="total">${t('common.days', { n: r.totalWorking })}</dd>
+        <dt>${t('dash.workWeeksDiv', { d: r.daysPerWeek })}</dt><dd>${t('common.weeks', { n: fmtNum(r.workingWeeksTotal) })}</dd>
+        <dt>${t('dash.calWeeks')}</dt><dd>${t('common.weeks', { n: r.calendarWeeksTotal })}</dd>
+        <dt>${t('dash.calDaysLeft')}</dt><dd>${t('common.days', { n: r.calendarDaysLeft })}</dd>
       </dl>
     </section>
     <section class="card">
-      <h3>Hari Ini · ${D.formatShort(ctx.today)}</h3>
+      <h3>${t('dash.today', { date: D.formatShort(ctx.today) })}</h3>
       ${todayCard(todayEntry, r, ctx)}
-      <h3 style="margin-top:18px">Cuti Umum Akan Datang</h3>
-      ${upcomingHols.length ? `<ul class="hol-list">${upcomingHols.map((h) => holItemSmall(h, D.parts(ctx.today).y)).join('')}</ul>` : '<div class="muted small">Tiada cuti umum akan datang dalam data.</div>'}
+      <h3 style="margin-top:18px">${t('dash.upcomingHols')}</h3>
+      ${upcomingHols.length ? `<ul class="hol-list">${upcomingHols.map((h) => holItemSmall(h, D.parts(ctx.today).y)).join('')}</ul>` : `<div class="muted small">${t('dash.noUpcoming')}</div>`}
     </section>
   </div>
   </div>`;
 }
 
 function weekLine(r) {
-  if (r.status === STATUS.NOT_STARTED) return `Belum mula · ${r.calendarWeeksTotal} minggu kalendar`;
-  if (r.status === STATUS.COMPLETED) return `Tamat · ${r.calendarWeeksTotal} minggu kalendar`;
-  return `Minggu ${r.currentWeek} daripada ${r.calendarWeeksTotal}`;
+  if (r.status === STATUS.NOT_STARTED) return t('dash.notStartedWeeks', { n: r.calendarWeeksTotal });
+  if (r.status === STATUS.COMPLETED) return t('dash.finishedWeeks', { n: r.calendarWeeksTotal });
+  return t('dash.weekOf', { a: r.currentWeek, b: r.calendarWeeksTotal });
 }
 
 function todayCard(entry, r, ctx) {
   if (!entry) {
-    if (r.status === STATUS.NOT_STARTED) return `<div class="notice">Latihan bermula pada <b>${D.formatLong(r.startDate)}</b> (${r.daysUntilStart} hari lagi). Semoga berjaya! 🎌</div>`;
-    return `<div class="notice ok">Tahniah! Latihan industri telah tamat pada <b>${D.formatLong(r.endDate)}</b>. 🎉</div>`;
+    if (r.status === STATUS.NOT_STARTED) return `<div class="notice">${t('dash.startsOn', { date: D.formatLong(r.startDate), n: r.daysUntilStart })}</div>`;
+    return `<div class="notice ok">${t('dash.endedOn', { date: D.formatLong(r.endDate) })}</div>`;
   }
   if (entry.type !== 'work') {
-    const why = entry.type === 'holiday' ? `Cuti umum: <b>${esc(entry.holidayNames.join(', '))}</b>` : 'Hujung minggu – rehat!';
-    return `<div class="notice">${why}</div><button type="button" class="btn btn-sm" data-open-day="${entry.date}">${ICONS.note} Nota hari ini</button>`;
+    const why = entry.type === 'holiday' ? t('dash.holidayToday', { names: hnames(entry.holidayNames).join(', ') }) : t('dash.weekendRest');
+    return `<div class="notice">${why}</div><button type="button" class="btn btn-sm" data-open-day="${entry.date}">${ICONS.note} ${t('dash.todayNote')}</button>`;
   }
   const done = entry.state === 'done';
   return `<div class="day-row ${'state-' + entry.state}" data-open-day="${entry.date}" style="margin-bottom:12px">
       ${tickButton(entry, ctx)}
-      <div class="d-main"><div class="d-title">${done ? 'Hari ini selesai!' : entry.state === 'leave' ? 'Cuti / MC hari ini' : 'Tanda hari ini selesai'}</div>
-      <div class="d-sub">${ctx.state.settings.countToday ? 'Hari ini dikira automatik' : 'Auto dikira esok, atau tanda sekarang'}</div>
+      <div class="d-main"><div class="d-title">${done ? t('dash.todayDone') : entry.state === 'leave' ? t('dash.todayLeave') : t('dash.markToday')}</div>
+      <div class="d-sub">${ctx.state.settings.countToday ? t('dash.todayAuto') : t('dash.todayLater')}</div>
       ${entry.note ? `<div class="d-note">${esc(entry.note)}</div>` : ''}</div>
-      <span class="tag ${tagTone(entry.state)}">${DAY_STATE_LABEL[entry.state]}</span>
+      <span class="tag ${tagTone(entry.state)}">${dayStateLabel(entry.state)}</span>
     </div>`;
 }
 
 function holItemSmall(h, thisYear) {
   const p = D.parts(h.date);
-  return `<li class="hol"><div class="hol-date"><b>${p.d}</b><small>${D.MONTHS_MS[p.m - 1]}</small></div>
-    <div><div class="hol-name">${esc(h.name)}</div><div class="hol-meta"><span class="tag grey">${D.DAYS_MS[D.weekday(h.date)]}</span>${p.y !== thisYear ? `<span class="tag grey">${p.y}</span>` : ''}</div></div><span></span></li>`;
+  return `<li class="hol"><div class="hol-date"><b>${p.d}</b><small>${D.monthShort(p.m)}</small></div>
+    <div><div class="hol-name">${esc(holidayName(h.name))}</div><div class="hol-meta"><span class="tag grey">${D.dayName(D.weekday(h.date))}</span>${p.y !== thisYear ? `<span class="tag grey">${p.y}</span>` : ''}</div></div><span></span></li>`;
 }
 
 /* ---------------- Checklist ---------------- */
@@ -290,7 +301,7 @@ export function tickButton(d, ctx) {
   const future = d.state === 'upcoming';
   const cls = d.state === 'done' ? 'on' : d.state === 'leave' ? 'leave' : d.state === 'missed' ? 'missed' : '';
   const icon = d.state === 'leave' ? ICONS.leave : d.state === 'missed' ? ICONS.x.replace('stroke="currentColor"', 'stroke="#fff"') : ICONS.checkDark;
-  const label = future ? 'Belum tiba' : d.state === 'done' ? 'Tandakan belum selesai' : 'Tandakan selesai';
+  const label = future ? t('chk.notYet') : d.state === 'done' ? t('chk.markUndone') : t('chk.markDone');
   return `<button type="button" class="tick ${cls}" data-toggle="${d.date}" ${future ? 'disabled' : ''} aria-label="${label} ${D.formatShort(d.date)}" title="${label}">${icon}</button>`;
 }
 
@@ -313,7 +324,7 @@ export function checklistView(ctx) {
   let html = '';
   let shown = 0;
   for (const [wk, list] of weeks) {
-    let rows = list.filter((d) => {
+    const rows = list.filter((d) => {
       if (d.type === 'weekend' && !ui.showWeekends && !d.note) return false;
       if (f === 'pending') return d.type === 'work' && ['today', 'upcoming', 'missed'].includes(d.state);
       if (f === 'notes') return !!d.note;
@@ -327,38 +338,38 @@ export function checklistView(ctx) {
     const work = list.filter((d) => d.type === 'work');
     const done = work.filter((d) => d.state === 'done').length;
     html += `<section class="card week ${wk === thisWeek ? 'current' : ''}" id="week-${wk}">
-      <div class="week-head"><h4>Minggu ${n} <span class="muted small">${D.formatDayMonth(list[0].date)} – ${D.formatDayMonth(list[list.length - 1].date)}</span></h4>
-      <span class="tag ${done === work.length && work.length ? 'turq' : 'grey'}">${done}/${work.length} selesai</span></div>
+      <div class="week-head"><h4>${t('chk.week', { n })} <span class="muted small">${D.formatDayMonth(list[0].date)} – ${D.formatDayMonth(list[list.length - 1].date)}</span></h4>
+      <span class="tag ${done === work.length && work.length ? 'turq' : 'grey'}">${t('chk.doneOf', { a: done, b: work.length })}</span></div>
       ${rows.map((d) => dayRow(d, ctx)).join('')}
     </section>`;
   }
   const chip = (id, label) => `<button type="button" class="chip" data-filter="${id}" aria-pressed="${f === id}">${label}</button>`;
   return `<div class="view">
-    <h2 class="section-title">Checklist Harian <span class="tag turq">${r.completed}/${r.totalWorking} selesai</span></h2>
-    <div class="notice ok">Hari bekerja yang telah berlalu ditanda <b>selesai secara automatik</b>. Klik kotak untuk tukar (selesai ↔ tidak hadir), atau klik baris untuk Cuti/MC &amp; nota. Semua perubahan disimpan automatik.</div>
+    <h2 class="section-title">${t('chk.title')} <span class="tag turq">${t('chk.doneOf', { a: r.completed, b: r.totalWorking })}</span></h2>
+    <div class="notice ok">${t('chk.help')}</div>
     <div class="toolbar">
-      ${chip('all', 'Semua')}${chip('week', 'Minggu Ini')}${chip('pending', 'Belum Selesai')}${chip('notes', 'Ada Nota')}${chip('manual', 'Ditanda Manual')}
-      <label class="switch small" style="margin-left:auto"><input type="checkbox" data-action="toggle-weekends" ${ui.showWeekends ? 'checked' : ''}> Hujung minggu</label>
+      ${chip('all', t('chk.all'))}${chip('week', t('chk.thisWeek'))}${chip('pending', t('chk.pending'))}${chip('notes', t('chk.notes'))}${chip('manual', t('chk.manual'))}
+      <label class="switch small" style="margin-left:auto"><input type="checkbox" data-action="toggle-weekends" ${ui.showWeekends ? 'checked' : ''}> ${t('chk.weekends')}</label>
     </div>
-    ${r.status === STATUS.IN_PROGRESS ? `<button type="button" class="btn btn-sm" data-action="jump-week" style="margin-bottom:16px">${ICONS.calendar} Pergi ke minggu ini</button>` : ''}
-    ${shown ? html : '<div class="card empty">Tiada hari untuk penapis ini.</div>'}
+    ${r.status === STATUS.IN_PROGRESS ? `<button type="button" class="btn btn-sm" data-action="jump-week" style="margin-bottom:16px">${ICONS.calendar} ${t('chk.jump')}</button>` : ''}
+    ${shown ? html : `<div class="card empty">${t('chk.empty')}</div>`}
   </div>`;
 }
 
 export function dayRow(d, ctx) {
-  const wdName = D.DAYS_MS[d.weekday];
+  const wdName = D.dayName(d.weekday);
   if (d.type !== 'work') {
-    const sub = d.type === 'holiday' ? esc(d.holidayNames.join(' / ')) : d.holidayNames ? `Hujung minggu · ${esc(d.holidayNames.join(' / '))}` : 'Hujung minggu';
+    const sub = d.type === 'holiday' ? hnames(d.holidayNames).join(' / ') : d.holidayNames ? `${t('chk.weekend')} · ${hnames(d.holidayNames).join(' / ')}` : t('chk.weekend');
     return `<div class="day-row off ${d.type} ${d.isToday ? 'is-today' : ''}" data-open-day="${d.date}" role="button" tabindex="0">
       <span class="tick blank"></span>
       <div class="d-main"><div class="d-title">${wdName}, ${D.formatShort(d.date)}</div><div class="d-sub">${sub}</div>${d.note ? `<div class="d-note">${esc(d.note)}</div>` : ''}</div>
-      <span class="tag ${d.type === 'holiday' ? 'pink' : 'grey'}">${d.type === 'holiday' ? 'Cuti Umum' : 'Rehat'}</span></div>`;
+      <span class="tag ${d.type === 'holiday' ? 'pink' : 'grey'}">${d.type === 'holiday' ? t('chk.holiday') : t('chk.rest')}</span></div>`;
   }
   return `<div class="day-row state-${d.state} ${d.isToday ? 'is-today' : ''}" data-open-day="${d.date}" role="button" tabindex="0">
     ${tickButton(d, ctx)}
-    <div class="d-main"><div class="d-title">${wdName}, ${D.formatShort(d.date)}${d.isToday ? ' <span class="tag red">Hari Ini</span>' : ''}</div>
-      ${d.note ? `<div class="d-note">${esc(d.note)}</div>` : `<div class="d-sub">${d.manual ? 'Ditanda manual' : d.state === 'done' ? 'Auto' : ''}</div>`}</div>
-    <div class="d-side"><span class="tag ${tagTone(d.state)}">${DAY_STATE_LABEL[d.state]}</span></div>
+    <div class="d-main"><div class="d-title">${wdName}, ${D.formatShort(d.date)}${d.isToday ? ` <span class="tag red">${t('chk.today')}</span>` : ''}</div>
+      ${d.note ? `<div class="d-note">${esc(d.note)}</div>` : `<div class="d-sub">${d.manual ? t('chk.markedManual') : d.state === 'done' ? t('chk.auto') : ''}</div>`}</div>
+    <div class="d-side"><span class="tag ${tagTone(d.state)}">${dayStateLabel(d.state)}</span></div>
   </div>`;
 }
 
@@ -382,7 +393,7 @@ export function calendarView(ctx) {
     const isToday = date === ctx.today;
     if (!e) {
       const cls = ['cell', 'out', weekend.has(D.weekday(date)) ? 'weekend' : '', names ? 'holiday' : '', isToday ? 'today' : ''].join(' ');
-      cells += `<div class="${cls}" title="${names ? esc(names.join(', ')) : 'Di luar tempoh latihan'}"><span>${day}</span></div>`;
+      cells += `<div class="${cls}" title="${names ? hnames(names).join(', ') : t('cal.outside')}"><span>${day}</span></div>`;
       continue;
     }
     let cls = 'cell';
@@ -397,37 +408,37 @@ export function calendarView(ctx) {
     }
     if (e.type === 'holiday' || (e.type === 'weekend' && names)) counts.off++;
     if (isToday) cls += ' today';
-    const title = `${D.formatLong(date)}${names ? ' · ' + names.join(', ') : ''}${e.type === 'work' ? ' · ' + DAY_STATE_LABEL[e.state] : ''}${e.note ? ' · Nota: ' + e.note : ''}`;
+    const title = `${D.formatLong(date)}${names ? ' · ' + names.map(holidayName).join(', ') : ''}${e.type === 'work' ? ' · ' + dayStateLabel(e.state) : ''}${e.note ? t('cal.note') + e.note : ''}`;
     cells += `<button type="button" class="${cls}" data-open-day="${date}" title="${esc(title)}" aria-label="${esc(title)}"><span>${day}</span>${e.note ? '<i class="dot"></i>' : ''}<span class="mark">${mark}</span></button>`;
   }
-  const dows = WEEK_ORDER.map((d) => `<div class="cal-dow ${weekend.has(d) ? 'we' : ''}">${D.DAYS_MS_SHORT[d]}</div>`).join('');
+  const dows = WEEK_ORDER.map((d) => `<div class="cal-dow ${weekend.has(d) ? 'we' : ''}">${D.dayShort(d)}</div>`).join('');
   const minM = r.valid ? D.monthKey(r.startDate) : null;
   const maxM = r.valid ? D.monthKey(r.endDate) : null;
   return `<div class="view">
-    <h2 class="section-title">Kalendar Latihan</h2>
-    ${r.valid ? '' : '<div class="notice">Tetapkan tarikh latihan di Tetapan untuk melihat hari bekerja anda.</div>'}
+    <h2 class="section-title">${t('cal.title')}</h2>
+    ${r.valid ? '' : `<div class="notice">${t('cal.setDates')}</div>`}
     <section class="card">
       <div class="cal-head">
-        <button type="button" class="icon-btn" data-cal="-1" aria-label="Bulan sebelum">${ICONS.left}</button>
-        <h3 id="cal-title">${D.MONTHS_MS_LONG[m - 1]} ${y}</h3>
-        <button type="button" class="icon-btn" data-cal="1" aria-label="Bulan seterusnya">${ICONS.right}</button>
+        <button type="button" class="icon-btn" data-cal="-1" aria-label="${t('cal.prev')}">${ICONS.left}</button>
+        <h3 id="cal-title">${D.monthLong(m)} ${y}</h3>
+        <button type="button" class="icon-btn" data-cal="1" aria-label="${t('cal.next')}">${ICONS.right}</button>
       </div>
       <div class="cal-grid">${dows}${cells}</div>
       <div class="month-sum">
-        ${r.valid ? `<span class="tag turq">${counts.done} selesai</span><span class="tag grey">${counts.work} hari bekerja</span>${counts.leave ? `<span class="tag yellow">${counts.leave} cuti/MC</span>` : ''}${counts.missed ? `<span class="tag red">${counts.missed} tidak hadir</span>` : ''}${counts.off ? `<span class="tag pink">${counts.off} cuti umum</span>` : ''}` : ''}
+        ${r.valid ? `<span class="tag turq">${t('cal.nDone', { n: counts.done })}</span><span class="tag grey">${t('cal.nWork', { n: counts.work })}</span>${counts.leave ? `<span class="tag yellow">${t('cal.nLeave', { n: counts.leave })}</span>` : ''}${counts.missed ? `<span class="tag red">${t('cal.nAbsent', { n: counts.missed })}</span>` : ''}${counts.off ? `<span class="tag pink">${t('cal.nHols', { n: counts.off })}</span>` : ''}` : ''}
       </div>
       <div class="toolbar" style="margin:14px 0 0">
-        <button type="button" class="btn btn-sm" data-cal="today">${ICONS.calendar} Bulan ini</button>
-        ${minM ? `<button type="button" class="btn btn-sm" data-cal-go="${minM}">Mula</button><button type="button" class="btn btn-sm" data-cal-go="${maxM}">Tamat</button>` : ''}
+        <button type="button" class="btn btn-sm" data-cal="today">${ICONS.calendar} ${t('cal.thisMonth')}</button>
+        ${minM ? `<button type="button" class="btn btn-sm" data-cal-go="${minM}">${t('cal.start')}</button><button type="button" class="btn btn-sm" data-cal-go="${maxM}">${t('cal.end')}</button>` : ''}
       </div>
       <div class="legend">
-        <span><i style="background:var(--turq)"></i>Selesai</span>
-        <span><i style="background:var(--white)"></i>Akan datang</span>
-        <span><i style="background:var(--pink)"></i>Cuti umum</span>
-        <span><i style="background:repeating-linear-gradient(45deg,#EEF1F5 0 4px,#d5dae2 4px 8px)"></i>Hujung minggu</span>
-        <span><i style="background:var(--yellow)"></i>Cuti/MC</span>
-        <span><i style="border-color:var(--red)"></i>Tidak hadir</span>
-        <span><i style="box-shadow:0 0 0 2px var(--red)"></i>Hari ini</span>
+        <span><i style="background:var(--turq)"></i>${t('cal.lgDone')}</span>
+        <span><i style="background:var(--white)"></i>${t('cal.lgUpcoming')}</span>
+        <span><i style="background:var(--pink)"></i>${t('cal.lgHoliday')}</span>
+        <span><i style="background:repeating-linear-gradient(45deg,#EEF1F5 0 4px,#d5dae2 4px 8px)"></i>${t('cal.lgWeekend')}</span>
+        <span><i style="background:var(--yellow)"></i>${t('cal.lgLeave')}</span>
+        <span><i style="border-color:var(--red)"></i>${t('cal.lgAbsent')}</span>
+        <span><i style="box-shadow:0 0 0 2px var(--red)"></i>${t('cal.lgToday')}</span>
       </div>
     </section>
   </div>`;
@@ -463,60 +474,194 @@ export function holidaysView(ctx) {
     const p = D.parts(h.date);
     const head = y !== lastYear ? `<li class="year-group">${y}</li>` : '';
     lastYear = y;
+    const name = esc(h.source === 'builtin' ? holidayName(h.name) : h.name);
     const tags = [
-      h.source === 'builtin' ? '<span class="tag grey">Rasmi</span>' : '<span class="tag turq">Tersuai</span>',
-      `<span class="tag grey">${D.DAYS_MS[D.weekday(h.date)]}</span>`,
-      weekend.has(D.weekday(h.date)) ? '<span class="tag yellow">Hujung minggu</span>' : '',
-      inRange(h.date) ? '<span class="tag pink">Dalam tempoh latihan</span>' : '',
-      h.disabled ? '<span class="tag red">Dibuang</span>' : '',
+      h.source === 'builtin' ? `<span class="tag grey">${t('hol.official')}</span>` : `<span class="tag turq">${t('hol.custom')}</span>`,
+      `<span class="tag grey">${D.dayName(D.weekday(h.date))}</span>`,
+      weekend.has(D.weekday(h.date)) ? `<span class="tag yellow">${t('hol.weekend')}</span>` : '',
+      inRange(h.date) ? `<span class="tag pink">${t('hol.inPeriod')}</span>` : '',
+      h.disabled ? `<span class="tag red">${t('hol.removed')}</span>` : '',
     ].join('');
     const actions = h.disabled
-      ? `<button type="button" class="icon-btn" data-hol-restore="${esc(h.key)}" title="Pulihkan" aria-label="Pulihkan ${esc(h.name)}">${ICONS.undo}</button>`
-      : `<button type="button" class="icon-btn" data-hol-edit="${esc(h.key)}" title="Edit" aria-label="Edit ${esc(h.name)}">${ICONS.edit}</button>
-         <button type="button" class="icon-btn" data-hol-del="${esc(h.key)}" title="Padam" aria-label="Padam ${esc(h.name)}">${ICONS.trash}</button>`;
-    return `${head}<li class="hol ${h.disabled ? 'disabled' : ''}"><div class="hol-date"><b>${p.d}</b><small>${D.MONTHS_MS[p.m - 1]}</small></div>
-      <div><div class="hol-name">${esc(h.name)}</div><div class="hol-meta">${tags}</div></div>
+      ? `<button type="button" class="icon-btn" data-hol-restore="${esc(h.key)}" title="${t('hol.restore')}" aria-label="${t('hol.restore')} ${name}">${ICONS.undo}</button>`
+      : `<button type="button" class="icon-btn" data-hol-edit="${esc(h.key)}" title="${t('common.edit')}" aria-label="${t('common.edit')} ${name}">${ICONS.edit}</button>
+         <button type="button" class="icon-btn" data-hol-del="${esc(h.key)}" title="${t('common.delete')}" aria-label="${t('common.delete')} ${name}">${ICONS.trash}</button>`;
+    return `${head}<li class="hol ${h.disabled ? 'disabled' : ''}"><div class="hol-date"><b>${p.d}</b><small>${D.monthShort(p.m)}</small></div>
+      <div><div class="hol-name">${name}</div><div class="hol-meta">${tags}</div></div>
       <div class="hol-actions">${actions}</div></li>`;
   }).join('');
 
   const yChip = (id, label) => `<button type="button" class="chip" data-hol-year="${id}" aria-pressed="${yearFilter === id}">${label}</button>`;
   return `<div class="view">
-    <h2 class="section-title">Cuti Umum <span class="tag pink">${r.valid ? r.holidaysOnWorkdays.length + ' hari dalam tempoh' : ''}</span></h2>
-    ${needYears.length ? `<div class="notice error">⚠️ Data cuti rasmi untuk tahun <b>${needYears.join(', ')}</b> belum tersedia dalam aplikasi. Tambah cuti secara manual atau import senarai tahun tersebut di bawah supaya pengiraan tepat.</div>` : ''}
+    <h2 class="section-title">${t('tab.cuti')} <span class="tag pink">${r.valid ? t('hol.daysInPeriod', { n: r.holidaysOnWorkdays.length }) : ''}</span></h2>
+    ${needYears.length ? `<div class="notice error">${t('hol.missingYears', { years: needYears.join(', ') })}</div>` : ''}
     <div class="grid2">
       <section class="card">
-        <h3>Negeri</h3>
-        <div class="field"><label for="state-select">Pilih negeri anda</label>
-          <select class="input" id="state-select" data-action="state">${STATES.map((st) => `<option value="${st.code}" ${st.code === s.state ? 'selected' : ''}>${esc(st.name)}</option>`).join('')}</select></div>
-        <p class="muted small" style="margin:0;font-weight:700">Cuti umum kebangsaan + cuti negeri + cuti ganti yang diwartakan (sumber: Jadual Hari Kelepasan Am, Bahagian Kabinet, Perlembagaan dan Perhubungan Antara Kerajaan, JPM). Data rasmi: ${years[0]}–${years[years.length - 1]}.</p>
+        <h3>${t('hol.state')}</h3>
+        <div class="field"><label for="state-select">${t('hol.chooseState')}</label>
+          <select class="input" id="state-select" data-action="state">${STATES.map((st) => `<option value="${st.code}" ${st.code === s.state ? 'selected' : ''}>${esc(stateName(st))}</option>`).join('')}</select></div>
+        <p class="muted small" style="margin:0;font-weight:700">${t('hol.source', { from: years[0], to: years[years.length - 1] })}</p>
       </section>
       <section class="card">
-        <h3>Tambah Cuti Sendiri</h3>
+        <h3>${t('hol.addOwn')}</h3>
         <form data-form="add-holiday" class="row" novalidate>
-          <div class="field"><label for="hol-date">Tarikh</label><input class="input" type="date" id="hol-date" name="date" required></div>
-          <div class="field"><label for="hol-name">Nama Cuti</label><input class="input" id="hol-name" name="name" maxlength="80" placeholder="cth: Cuti Peristiwa Syarikat" required></div>
-          <button type="submit" class="btn btn-sm btn-yellow" style="margin-bottom:14px">${ICONS.plus} Tambah</button>
+          <div class="field"><label for="hol-date">${t('hol.date')}</label><input class="input" type="date" id="hol-date" name="date" required></div>
+          <div class="field"><label for="hol-name">${t('hol.name')}</label><input class="input" id="hol-name" name="name" maxlength="80" placeholder="${t('hol.namePh')}" required></div>
+          <button type="submit" class="btn btn-sm btn-yellow" style="margin-bottom:14px">${ICONS.plus} ${t('hol.add')}</button>
         </form>
         <div class="err-text" data-hol-error></div>
       </section>
     </div>
     <section class="card">
-      <div class="toolbar">${r.valid ? yChip('range', 'Tempoh Latihan') : ''}${allYears.map((y) => yChip(String(y), String(y))).join('')}${yChip('all', 'Semua')}</div>
-      ${items.length ? `<ul class="hol-list">${list}</ul>` : '<div class="empty">Tiada cuti umum untuk paparan ini.</div>'}
+      <div class="toolbar">${r.valid ? yChip('range', t('hol.period')) : ''}${allYears.map((y) => yChip(String(y), String(y))).join('')}${yChip('all', t('hol.all'))}</div>
+      ${items.length ? `<ul class="hol-list">${list}</ul>` : `<div class="empty">${t('hol.empty')}</div>`}
     </section>
     <section class="card">
-      <h3>Kemas Kini Senarai Cuti (Tahun Lain)</h3>
-      <p class="muted small" style="font-weight:700;margin-top:0">Apabila kerajaan mengumumkan jadual cuti tahun baharu, tampal senarai di sini (satu baris: <code>YYYY-MM-DD,Nama Cuti</code>) atau import fail .csv / .json. Tarikh yang sama tidak akan dikira dua kali.</p>
-      <div class="field"><label for="import-text">Senarai cuti</label><textarea class="input" id="import-text" placeholder="2028-01-01,Tahun Baharu&#10;2028-01-26,Tahun Baharu Cina"></textarea></div>
+      <h3>${t('hol.updateTitle')}</h3>
+      <p class="muted small" style="font-weight:700;margin-top:0">${t('hol.updateText')}</p>
+      <div class="field"><label for="import-text">${t('hol.list')}</label><textarea class="input" id="import-text" placeholder="${t('hol.listPh')}"></textarea></div>
       <div class="toolbar">
-        <button type="button" class="btn btn-sm btn-yellow" data-action="import-holidays">${ICONS.upload} Import</button>
-        <label class="btn btn-sm">${ICONS.upload} Pilih fail<input type="file" accept=".csv,.json,.txt,text/csv,application/json" data-action="import-file" hidden></label>
-        <button type="button" class="btn btn-sm" data-action="export-holidays">${ICONS.download} Eksport senarai cuti</button>
-        ${state.holidays.disabled.length ? `<button type="button" class="btn btn-sm" data-action="restore-all-hol">${ICONS.undo} Pulihkan semua cuti rasmi</button>` : ''}
+        <button type="button" class="btn btn-sm btn-yellow" data-action="import-holidays">${ICONS.upload} ${t('hol.import')}</button>
+        <label class="btn btn-sm">${ICONS.upload} ${t('hol.chooseFile')}<input type="file" accept=".csv,.json,.txt,text/csv,application/json" data-action="import-file" hidden></label>
+        <button type="button" class="btn btn-sm" data-action="export-holidays">${ICONS.download} ${t('hol.export')}</button>
+        ${state.holidays.disabled.length ? `<button type="button" class="btn btn-sm" data-action="restore-all-hol">${ICONS.undo} ${t('hol.restoreAll')}</button>` : ''}
       </div>
       <div class="small" data-import-result style="font-weight:700"></div>
     </section>
   </div>`;
+}
+
+/* ---------------- To-Do List ---------------- */
+const CAT_ICON = { work: '💼', personal: '🏠', assignment: '📚', meeting: '👥', other: '✨' };
+const PRIO_TONE = { high: 'red', medium: 'yellow', low: 'turq' };
+const SECTION_TONE = { overdue: 'red', today: 'yellow', upcoming: 'turq', nodate: 'grey', completed: 'turq' };
+
+export function todoView(ctx) {
+  const { state, ui, today } = ctx;
+  const todos = state.todos;
+  const st = todoStats(todos, today);
+  const groups = groupTodos(todos, { today, filter: ui.todoFilter, search: ui.todoSearch, sort: ui.todoSort, locale: getLang() });
+  const chip = (id) => `<button type="button" class="chip" data-todo-filter="${id}" aria-pressed="${ui.todoFilter === id}">${t('todo.f.' + id)}</button>`;
+  const searching = !!ui.todoSearch.trim() || ui.todoFilter !== 'all';
+
+  let body;
+  if (!todos.length) {
+    body = `<section class="card empty todo-empty">
+      <div class="todo-empty-art" aria-hidden="true">${AVATAR}</div>
+      <h3>${t('todo.emptyTitle')}</h3>
+      <p>${t('todo.emptyText')}</p>
+      <button type="button" class="btn btn-pink" data-action="todo-add">${ICONS.plus} ${t('todo.add')}</button>
+    </section>`;
+  } else if (!groups.length) {
+    body = `<section class="card empty"><p>${t('todo.noMatch')}</p>${searching ? `<button type="button" class="btn btn-sm" data-action="todo-show-all">${t('todo.showAll')}</button>` : ''}</section>`;
+  } else {
+    body = groups.map((g) => `<section class="card todo-group todo-group-${g.id}" data-todo-section="${g.id}">
+      <div class="week-head"><h4>${t('todo.sec.' + g.id)}</h4><span class="tag ${SECTION_TONE[g.id]}">${t('todo.count', { n: g.items.length })}</span></div>
+      <div class="todo-list">${g.items.map((td) => todoCard(td, today)).join('')}</div>
+      ${g.id === 'completed' ? `<button type="button" class="btn btn-sm" data-action="todo-clear-done" style="margin-top:12px">${ICONS.broom} ${t('todo.clearDone')}</button>` : ''}
+    </section>`).join('');
+  }
+
+  return `<div class="view todo-view">
+    <section class="card todo-hero">
+      <div class="todo-hero-text">
+        <h2>${t('todo.title')}</h2>
+        <p>${t('todo.subtitle')}</p>
+      </div>
+      <button type="button" class="btn btn-pink todo-add-btn" data-action="todo-add">${ICONS.plus} ${t('todo.add')}</button>
+    </section>
+    ${ctx.sync?.dbUpdate ? `<div class="notice error">${t('todo.dbNotice')}</div>` : ''}
+
+    <section class="stats" aria-label="${t('dash.stats')}">
+      <article class="stat yellow" id="todo-stat-total">
+        <div class="stat-head"><div class="stat-label">${t('todo.statTotal')}</div><span class="badge black">${ICONS.clipboard}</span></div>
+        <div class="stat-value"><span class="stat-num" data-count="todoTotal">${st.total}</span><span class="stat-unit">${t('todo.unitTasks', { n: st.total })}</span></div>
+        <div class="stat-sub">${t('todo.statTotalSub')}</div>
+      </article>
+      <article class="stat" id="todo-stat-done">
+        <div class="stat-head"><div class="stat-label turq">${t('todo.statDone')}</div><span class="check-box turq">${ICONS.check}</span></div>
+        <div class="stat-value"><span class="stat-num" data-count="todoDone">${st.done}</span><span class="stat-unit">/ ${st.total}</span></div>
+        <div class="stat-sub">${t('todo.statDoneSub', { pct: st.pct })}</div>
+      </article>
+      <article class="stat" id="todo-stat-pending">
+        <div class="stat-head"><div class="stat-label">${t('todo.statPending')}</div><span class="badge">⏳</span></div>
+        <div class="stat-value"><span class="stat-num" data-count="todoPending">${st.pending}</span><span class="stat-unit">${t('todo.unitTasks', { n: st.pending })}</span></div>
+        <div class="stat-sub">${t('todo.statPendingSub', { n: st.noDate })}</div>
+      </article>
+      <article class="stat ${st.overdue ? 'pink' : ''}" id="todo-stat-overdue">
+        <div class="stat-head"><div class="stat-label ${st.overdue ? '' : 'red'}">${t('todo.statOverdue')}</div><span class="badge">⏰</span></div>
+        <div class="stat-value"><span class="stat-num ${st.overdue ? '' : 'red'}" data-count="todoOverdue">${st.overdue}</span><span class="stat-unit">${t('todo.unitTasks', { n: st.overdue })}</span></div>
+        <div class="stat-sub">${st.overdue ? t('todo.statOverdueSub') : t('todo.statOverdueNone')}</div>
+      </article>
+    </section>
+
+    ${todos.length ? `<section class="card todo-tools">
+      <div class="todo-search-row">
+        <div class="field todo-search"><label for="todo-search" class="sr-only">${t('todo.search')}</label>
+          <span class="todo-search-icon" aria-hidden="true">${ICONS.search}</span>
+          <input class="input" type="search" id="todo-search" data-todo-search placeholder="${t('todo.searchPh')}" value="${esc(ui.todoSearch)}" autocomplete="off" maxlength="100"></div>
+        <div class="field todo-sort"><label for="todo-sort" class="sr-only">${t('todo.sort')}</label>
+          <span class="todo-search-icon" aria-hidden="true">${ICONS.sort}</span>
+          <select class="input" id="todo-sort" data-todo-sort aria-label="${t('todo.sort')}">${SORTS.map((s) => `<option value="${s}" ${ui.todoSort === s ? 'selected' : ''}>${t('todo.sort')}: ${t('todo.s.' + s)}</option>`).join('')}</select></div>
+      </div>
+      <div class="toolbar" style="margin:0">${FILTERS.map(chip).join('')}</div>
+    </section>` : ''}
+
+    ${body}
+  </div>`;
+}
+
+function dueTag(td, today) {
+  if (td.done) return td.completedAt ? `<span class="tag turq">✔ ${t('todo.doneOn', { date: D.formatShort(td.completedAt.slice(0, 10)) })}</span>` : '';
+  if (!td.due) return `<span class="tag grey">${t('todo.noDue')}</span>`;
+  const sec = todoSection(td, today);
+  const diff = D.diffDays(today, td.due);
+  if (sec === 'overdue') return `<span class="tag red">⏰ ${D.formatShort(td.due)} · ${t('todo.lateBy', { n: -diff })}</span>`;
+  if (sec === 'today') return `<span class="tag black">📅 ${t('todo.dueToday')}</span>`;
+  return `<span class="tag grey">📅 ${diff === 1 ? t('todo.dueTomorrow') : t('todo.due', { date: D.formatShort(td.due) })}</span>`;
+}
+
+function todoCard(td, today) {
+  const sec = todoSection(td, today);
+  const title = esc(td.title);
+  const label = td.done ? t('todo.markUndone', { title }) : t('todo.markDone', { title });
+  return `<article class="todo-card prio-${td.priority} ${td.done ? 'is-done' : ''} ${sec === 'overdue' ? 'is-overdue' : ''}" data-todo-id="${esc(td.id)}">
+    <button type="button" class="tick ${td.done ? 'on' : ''}" data-todo-toggle="${esc(td.id)}" role="checkbox" aria-checked="${td.done}" aria-label="${label}" title="${label}">${ICONS.checkDark}</button>
+    <div class="todo-main">
+      <div class="todo-title">${title}</div>
+      ${td.description ? `<div class="todo-desc">${esc(td.description)}</div>` : ''}
+      <div class="todo-meta">
+        ${dueTag(td, today)}
+        <span class="tag ${PRIO_TONE[td.priority]}">${t('todo.p.' + td.priority)}</span>
+        <span class="tag outline">${CAT_ICON[td.category]} ${t('todo.c.' + td.category)}</span>
+      </div>
+    </div>
+    <div class="todo-actions">
+      <button type="button" class="icon-btn" data-todo-edit="${esc(td.id)}" title="${t('common.edit')}" aria-label="${t('todo.editAria', { title })}">${ICONS.edit}</button>
+      <button type="button" class="icon-btn" data-todo-del="${esc(td.id)}" title="${t('common.delete')}" aria-label="${t('todo.delAria', { title })}">${ICONS.trash}</button>
+    </div>
+  </article>`;
+}
+
+/** Add / edit task form (inside the shared modal). */
+export function todoFormHTML(td) {
+  const v = td || { title: '', description: '', due: '', priority: 'medium', category: 'other' };
+  const opt = (list, cur, prefix) => list.map((x) => `<option value="${x}" ${x === cur ? 'selected' : ''}>${prefix === 'todo.c.' ? CAT_ICON[x] + ' ' : ''}${t(prefix + x)}</option>`).join('');
+  return `<form class="modal-body" data-todo-form novalidate>
+    <div class="field"><label for="td-title">${t('todo.fTitle')} <span class="req">*</span></label>
+      <input class="input" id="td-title" name="title" maxlength="200" required autofocus placeholder="${t('todo.fTitlePh')}" value="${esc(v.title)}" autocomplete="off"></div>
+    <div class="field"><label for="td-desc">${t('todo.fDesc')} <span class="muted small">(${t('todo.optional')})</span></label>
+      <textarea class="input" id="td-desc" name="description" maxlength="2000" placeholder="${t('todo.fDescPh')}">${esc(v.description)}</textarea></div>
+    <div class="field"><label for="td-due">${t('todo.fDue')} <span class="muted small">(${t('todo.optional')})</span></label>
+      <div class="todo-due-row"><input class="input" type="date" id="td-due" name="due" value="${esc(v.due)}">
+      <button type="button" class="btn btn-sm" data-clear-due>${t('todo.clearDue')}</button></div></div>
+    <div class="row">
+      <div class="field"><label for="td-priority">${t('todo.fPriority')}</label><select class="input" id="td-priority" name="priority">${opt(PRIORITIES, v.priority, 'todo.p.')}</select></div>
+      <div class="field"><label for="td-category">${t('todo.fCategory')}</label><select class="input" id="td-category" name="category">${opt(CATEGORIES, v.category, 'todo.c.')}</select></div>
+    </div>
+    <div class="err-text" data-err role="alert"></div>
+    <div class="modal-foot" style="padding:8px 0 0"><button type="button" class="btn btn-sm" data-close>${t('common.cancel')}</button><button type="submit" class="btn btn-sm btn-yellow">${ICONS.checkDark} ${t('common.save')}</button></div>
+  </form>`;
 }
 
 /* ---------------- Settings ---------------- */
@@ -524,50 +669,61 @@ export function settingsView(ctx) {
   const { state, result: r } = ctx;
   const s = state.settings;
   const errs = s.startDate || s.endDate ? (r.valid ? [] : r.errors) : [];
-  const dayPill = (d) => `<label class="day-pill"><input type="checkbox" name="weekend" value="${d}" ${s.weekendDays.includes(d) ? 'checked' : ''}><span>${D.DAYS_MS[d]}</span></label>`;
+  const dayPill = (d) => `<label class="day-pill"><input type="checkbox" name="weekend" value="${d}" ${s.weekendDays.includes(d) ? 'checked' : ''}><span>${D.dayName(d)}</span></label>`;
   const official = ctx.stateInfo.weekend;
+  const l = getLang();
   return `<div class="view">
-    <h2 class="section-title">Tetapan</h2>
+    <h2 class="section-title">${t('set.title')}</h2>
     <section class="card">
-      <h3>Tarikh Latihan Industri</h3>
+      <h3>${t('set.dates')}</h3>
       ${datesForm(s, errs, 'settings')}
     </section>
     <div class="grid2">
       <section class="card">
-        <h3>Hari Hujung Minggu</h3>
-        <p class="muted small" style="margin-top:0;font-weight:700">Hari yang ditanda <b>tidak</b> dikira sebagai hari bekerja.</p>
+        <h3>${t('set.weekend')}</h3>
+        <p class="muted small" style="margin-top:0;font-weight:700">${t('set.weekendHelp')}</p>
         <div class="day-pills" data-form="weekend">${WEEK_ORDER.map(dayPill).join('')}</div>
         <div class="toolbar" style="margin:14px 0 0">
-          <button type="button" class="btn btn-sm" data-action="weekend-default">Sabtu &amp; Ahad</button>
-          <button type="button" class="btn btn-sm" data-action="weekend-state">Ikut ${esc(ctx.stateInfo.name)} (${WEEK_ORDER.filter((d) => official.includes(d)).map((d) => D.DAYS_MS[d]).join(' & ')})</button>
+          <button type="button" class="btn btn-sm" data-action="weekend-default">${t('set.satSun')}</button>
+          <button type="button" class="btn btn-sm" data-action="weekend-state">${t('set.followState', { state: esc(stateName(ctx.stateInfo)), days: esc(weekendDaysText(official)) })}</button>
         </div>
       </section>
       <section class="card">
-        <h3>Pilihan Kiraan</h3>
-        <label class="switch" style="margin-bottom:12px"><input type="checkbox" data-action="count-today" ${s.countToday ? 'checked' : ''}> Kira hari ini sebagai selesai secara automatik</label>
-        <p class="muted small" style="margin:0;font-weight:700">Jika dimatikan, hari ini dikira selesai bermula esok (atau tanda sendiri di Checklist).</p>
+        <h3>${t('set.calc')}</h3>
+        <label class="switch" style="margin-bottom:12px"><input type="checkbox" data-action="count-today" ${s.countToday ? 'checked' : ''}> ${t('set.countToday')}</label>
+        <p class="muted small" style="margin:0;font-weight:700">${t('set.countTodayHelp')}</p>
+      </section>
+    </div>
+    <div class="grid2">
+      <section class="card">
+        <h3>${t('set.student')}</h3>
+        <form data-form="labels" novalidate>
+          <div class="field"><label for="student-input">${t('auth.student')}</label><input class="input" id="student-input" name="studentName" maxlength="60" autocomplete="name" placeholder="Kasukabe" value="${esc(s.studentName)}"></div>
+          <div class="field"><label for="company-input">${t('auth.company')}</label><input class="input" id="company-input" name="company" maxlength="100" autocomplete="organization" placeholder="Tadika Futaba" value="${esc(s.company)}"></div>
+        </form>
+        <p class="muted small" style="margin:0;font-weight:700">${t('set.studentHelp')}</p>
+      </section>
+      <section class="card" id="language-card">
+        <h3>${t('lang.card')}</h3>
+        <div class="opt-grid lang-opts" role="group" aria-label="${t('lang.label')}">
+          <button type="button" class="opt" data-lang="ms" aria-pressed="${l === 'ms'}" lang="ms">${t('lang.ms')}</button>
+          <button type="button" class="opt" data-lang="en" aria-pressed="${l === 'en'}" lang="en">${t('lang.en')}</button>
+        </div>
+        <p class="muted small" style="margin:0;font-weight:700">${t('lang.note')}</p>
       </section>
     </div>
     <section class="card">
-      <h3>Maklumat Pelajar</h3>
-      <form data-form="labels" class="row" novalidate>
-        <div class="field"><label for="student-input">Student Name</label><input class="input" id="student-input" name="studentName" maxlength="60" autocomplete="name" placeholder="Kasukabe" value="${esc(s.studentName)}"></div>
-        <div class="field"><label for="company-input">Company / Organisation Name</label><input class="input" id="company-input" name="company" maxlength="100" autocomplete="organization" placeholder="Tadika Futaba" value="${esc(s.company)}"></div>
-      </form>
-      <p class="muted small" style="margin:0;font-weight:700">Banner dikemas kini serta-merta dan disimpan automatik. Reset Progres tidak memadam maklumat ini.</p>
-    </section>
-    <section class="card">
-      <h3>Data &amp; Sandaran</h3>
+      <h3>${t('set.data')}</h3>
       <div class="toolbar">
-        <button type="button" class="btn btn-sm btn-yellow" data-action="export-csv" ${r.valid ? '' : 'disabled'}>${ICONS.download} Eksport CSV</button>
-        <button type="button" class="btn btn-sm" data-action="copy-csv" ${r.valid ? '' : 'disabled'}>${ICONS.copy} Salin CSV</button>
-        <button type="button" class="btn btn-sm" data-action="backup">${ICONS.download} Sandaran (.json)</button>
-        <label class="btn btn-sm">${ICONS.upload} Pulih sandaran<input type="file" accept=".json,application/json" data-action="restore" hidden></label>
+        <button type="button" class="btn btn-sm btn-yellow" data-action="export-csv" ${r.valid ? '' : 'disabled'}>${ICONS.download} ${t('hero.exportCsv')}</button>
+        <button type="button" class="btn btn-sm" data-action="copy-csv" ${r.valid ? '' : 'disabled'}>${ICONS.copy} ${t('set.copyCsv')}</button>
+        <button type="button" class="btn btn-sm" data-action="backup">${ICONS.download} ${t('set.backup')}</button>
+        <label class="btn btn-sm">${ICONS.upload} ${t('set.restore')}<input type="file" accept=".json,application/json" data-action="restore" hidden></label>
       </div>
-      <p class="muted small" style="font-weight:700">${ctx.mode === 'cloud' ? 'Data disimpan di awan (Supabase) dan disalin ke pelayar ini untuk kegunaan luar talian.' : 'Data disimpan dalam pelayar ini sahaja (localStorage). Buat sandaran sebelum menukar telefon / pelayar, atau log masuk untuk segerak ke awan.'}</p>
+      <p class="muted small" style="font-weight:700">${ctx.mode === 'cloud' ? t('set.cloudNote') : t('set.localNote')}</p>
       <div class="toolbar" style="margin-top:14px">
-        <button type="button" class="btn btn-sm btn-pink" data-action="reset-progress">${ICONS.reset} Reset Progres</button>
-        <button type="button" class="btn btn-sm btn-red" data-action="reset-all">${ICONS.trash} Reset Penuh</button>
+        <button type="button" class="btn btn-sm btn-pink" data-action="reset-progress">${ICONS.reset} ${t('set.resetProgress')}</button>
+        <button type="button" class="btn btn-sm btn-red" data-action="reset-all">${ICONS.trash} ${t('set.resetAll')}</button>
       </div>
     </section>
     ${accountCard(ctx)}
@@ -579,37 +735,38 @@ function accountCard(ctx) {
   if (ctx.mode === 'cloud') {
     const sy = ctx.sync || {};
     return `<section class="card" id="account-card">
-      <h3>Akaun &amp; Segerak Awan</h3>
+      <h3>${t('acc.title')}</h3>
+      ${sy.dbUpdate ? `<div class="notice error" data-db-update>${t('acc.dbUpdate')}</div>` : ''}
       <dl class="kv">
-        <dt>Log masuk sebagai</dt><dd style="overflow-wrap:anywhere" data-account-email>${esc(ctx.email)}</dd>
-        <dt>Status</dt><dd data-sync-text>${esc((SYNC_LABEL[sy.status] || SYNC_LABEL.syncing)[1])}${sy.pending ? ` (${sy.pending} menunggu)` : ''}</dd>
-        <dt>Segerak langsung</dt><dd>${sy.realtime ? 'Aktif' : 'Semak setiap minit'}</dd>
+        <dt>${t('acc.loggedInAs')}</dt><dd style="overflow-wrap:anywhere" data-account-email>${esc(ctx.email)}</dd>
+        <dt>${t('acc.status')}</dt><dd data-sync-text>${esc(syncLabel(sy.status))}${sy.pending ? ` (${t('sync.pending', { n: sy.pending })})` : ''}</dd>
+        <dt>${t('acc.live')}</dt><dd>${sy.realtime ? t('acc.active') : t('acc.everyMinute')}</dd>
       </dl>
       <div class="toolbar" style="margin-top:14px">
-        <button type="button" class="btn btn-sm btn-turq" data-action="sync-now">${ICONS.reset} Segerak Sekarang</button>
-        <button type="button" class="btn btn-sm" data-action="logout">${ICONS.x} Log Keluar</button>
+        <button type="button" class="btn btn-sm btn-turq" data-action="sync-now">${ICONS.reset} ${t('acc.syncNow')}</button>
+        <button type="button" class="btn btn-sm" data-action="logout">${ICONS.x} ${t('acc.logout')}</button>
       </div>
     </section>`;
   }
   if (ctx.cloudEnabled) {
     return `<section class="card" id="account-card">
-      <h3>Akaun &amp; Segerak Awan</h3>
-      <p class="muted small" style="margin-top:0;font-weight:700">Anda sedang guna mod <b>peranti ini sahaja</b>. Log masuk atau daftar untuk menyimpan data di awan dan guna di telefon, tablet dan komputer lain. Data sedia ada boleh dipindahkan selepas log masuk.</p>
-      <button type="button" class="btn btn-sm btn-yellow" data-action="go-login">${ICONS.upload} Log Masuk / Daftar</button>
+      <h3>${t('acc.title')}</h3>
+      <p class="muted small" style="margin-top:0;font-weight:700">${t('acc.localMode')}</p>
+      <button type="button" class="btn btn-sm btn-yellow" data-action="go-login">${ICONS.upload} ${t('acc.loginRegister')}</button>
     </section>`;
   }
   return `<section class="card" id="account-card">
-    <h3>Akaun &amp; Segerak Awan</h3>
-    <p class="muted small" style="margin:0;font-weight:700">Segerak awan belum dikonfigurasi untuk laman ini (tetapkan SUPABASE_URL dan SUPABASE_ANON_KEY – lihat README). Data disimpan dalam pelayar ini.</p>
+    <h3>${t('acc.title')}</h3>
+    <p class="muted small" style="margin:0;font-weight:700">${t('acc.notConfigured')}</p>
   </section>`;
 }
 
 function installCard(ctx) {
   if (ctx.standalone) return '';
   return `<section class="card" id="install-card">
-    <h3>Pasang di Skrin Utama</h3>
-    ${ctx.canInstall ? `<button type="button" class="btn btn-sm btn-pink" data-action="install">${ICONS.download} Pasang Aplikasi</button>` : ''}
-    <p class="muted small" style="font-weight:700;margin-bottom:0">${ctx.canInstall ? 'Atau: ' : ''}<b>Android (Chrome):</b> menu ⋮ → <i>Tambah ke skrin utama</i> / <i>Pasang aplikasi</i>. <b>iPhone / iPad (Safari):</b> butang Kongsi → <i>Add to Home Screen</i>. <b>Komputer (Chrome/Edge):</b> ikon pasang di bar alamat.</p>
+    <h3>${t('inst.title')}</h3>
+    ${ctx.canInstall ? `<button type="button" class="btn btn-sm btn-pink" data-action="install">${ICONS.download} ${t('inst.btn')}</button>` : ''}
+    <p class="muted small" style="font-weight:700;margin-bottom:0">${ctx.canInstall ? t('inst.or') : ''}${t('inst.help')}</p>
   </section>`;
 }
 
@@ -622,22 +779,22 @@ export function dayDialogHTML(entry, rec, ctx) {
     const canDone = elapsed || entry.isToday;
     const cur = rec.status || 'auto';
     const o = (v, label, dis = false) => `<button type="button" class="opt" data-v="${v}" aria-pressed="${cur === v}" ${dis ? 'disabled' : ''}>${label}</button>`;
-    opts = `<div class="label" style="margin-bottom:8px">Status hari</div>
+    opts = `<div class="label" style="margin-bottom:8px">${t('dd.status')}</div>
       <div class="opt-grid">
-        ${o('auto', elapsed ? '⚙️ Auto (Selesai)' : '⚙️ Auto')}
-        ${o('done', '✔ Selesai', !canDone)}
-        ${o('undone', '✖ Tidak Hadir', !elapsed)}
-        ${o('leave', '💛 Cuti Rehat / MC')}
+        ${o('auto', elapsed ? t('dd.autoDone') : t('dd.auto'))}
+        ${o('done', t('dd.done'), !canDone)}
+        ${o('undone', t('dd.absent'), !elapsed)}
+        ${o('leave', t('dd.leave'))}
       </div>
-      <p class="muted small" style="margin:-4px 0 14px;font-weight:700">Status semasa: <b data-cur-state>${DAY_STATE_LABEL[entry.state]}</b>${!canDone ? ' · Hari akan datang hanya boleh ditanda Cuti/MC (dirancang).' : ''}</p>`;
+      <p class="muted small" style="margin:-4px 0 14px;font-weight:700">${t('dd.current')} <b data-cur-state>${dayStateLabel(entry.state)}</b>${!canDone ? t('dd.futureOnly') : ''}</p>`;
   }
-  const typeLine = entry.type === 'holiday' ? `🎌 Cuti umum: <b>${esc(names.join(' / '))}</b>` : entry.type === 'weekend' ? `Hujung minggu${names ? ` · ${esc(names.join(' / '))}` : ''}` : 'Hari bekerja';
+  const typeLine = entry.type === 'holiday' ? t('dd.holiday', { names: hnames(names).join(' / ') }) : entry.type === 'weekend' ? `${t('dd.weekend')}${names ? ` · ${hnames(names).join(' / ')}` : ''}` : t('dd.workday');
   return `<div class="modal-body">
     <div class="notice ${entry.type === 'work' ? 'ok' : ''}" style="margin-bottom:14px">${typeLine}</div>
     ${opts}
-    <div class="field"><label for="day-note">Nota hari ini</label>
-      <textarea class="input" id="day-note" maxlength="1000" placeholder="Apa yang dibuat / dipelajari hari ini?">${esc(rec.note || '')}</textarea>
+    <div class="field"><label for="day-note">${t('dd.note')}</label>
+      <textarea class="input" id="day-note" maxlength="1000" placeholder="${t('dd.notePh')}">${esc(rec.note || '')}</textarea>
       <div class="save-hint" data-save-hint></div></div>
   </div>
-  <div class="modal-foot"><button type="button" class="btn btn-sm btn-yellow" data-close>Siap</button></div>`;
+  <div class="modal-foot"><button type="button" class="btn btn-sm btn-yellow" data-close>${t('common.done')}</button></div>`;
 }

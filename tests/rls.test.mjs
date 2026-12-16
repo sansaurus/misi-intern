@@ -38,10 +38,11 @@ test('RLS: users can only see and change their own rows', { skip }, async (t) =>
   for (const [table, row] of [
     ['profiles', { student_name: 'Alice', company_name: 'ABC Sdn. Bhd.' }],
     ['internships', { start_date: '2026-11-30', end_date: '2027-04-16' }],
-    ['user_settings', { state_code: 'JHR', weekend_days: [6, 0] }],
+    ['user_settings', { state_code: 'JHR', weekend_days: [6, 0], language: 'en' }],
     ['daily_entries', { day: '2026-12-01', status: 'leave', note: 'rahsia Alice' }],
     ['custom_holidays', { id: 'h1', holiday_date: '2026-12-17', name: 'Cuti Syarikat' }],
     ['disabled_holidays', { holiday_key: '2026-12-25|Hari Krismas' }],
+    ['todos', { id: 't1', title: 'Tugasan rahsia Alice', description: 'peribadi', due_date: '2026-12-18', priority: 'high', category: 'work' }],
   ]) {
     const { error } = await A.c.from(table).insert({ ...row, user_id: B.id });
     assert.ifError(error);
@@ -51,7 +52,7 @@ test('RLS: users can only see and change their own rows', { skip }, async (t) =>
   }
 
   await t.test('B cannot read A', async () => {
-    for (const table of ['profiles', 'internships', 'user_settings', 'daily_entries', 'custom_holidays', 'disabled_holidays', 'sync_cursor']) {
+    for (const table of ['profiles', 'internships', 'user_settings', 'daily_entries', 'custom_holidays', 'disabled_holidays', 'todos', 'sync_cursor']) {
       const { data, error } = await B.c.from(table).select('*').eq('user_id', A.id);
       assert.ifError(error);
       assert.deepEqual(data, [], `${table} leaked`);
@@ -71,6 +72,22 @@ test('RLS: users can only see and change their own rows', { skip }, async (t) =>
     assert.deepEqual(data, [{ note: 'rahsia Alice' }], 'A data unchanged');
     const mine = await B.c.from('daily_entries').select('user_id,note');
     assert.deepEqual(mine.data, [{ user_id: B.id, note: 'bob' }]);
+  });
+
+  await t.test('to-do list: B cannot read, edit, complete or delete A\'s tasks', async () => {
+    assert.deepEqual((await B.c.from('todos').select('*')).data, [], 'B sees no tasks at all');
+    assert.deepEqual((await B.c.from('todos').update({ title: 'hacked', is_completed: true }).eq('user_id', A.id).select()).data, []);
+    assert.deepEqual((await B.c.from('todos').update({ is_completed: true }).eq('id', 't1').select()).data, []);
+    assert.deepEqual((await B.c.from('todos').delete().eq('id', 't1').select()).data, []);
+    // same task id, spoofed owner: becomes B's own separate task
+    assert.ifError((await B.c.from('todos').upsert({ user_id: A.id, id: 't1', title: 'Bob punya' }, { onConflict: 'user_id,id' })).error);
+    const a = await A.c.from('todos').select('id,title,is_completed,user_id');
+    assert.deepEqual(a.data, [{ id: 't1', title: 'Tugasan rahsia Alice', is_completed: false, user_id: A.id }], 'A task unchanged');
+    const b = await B.c.from('todos').select('id,title,user_id');
+    assert.deepEqual(b.data, [{ id: 't1', title: 'Bob punya', user_id: B.id }]);
+    // B cannot read A's language either
+    assert.deepEqual((await B.c.from('user_settings').select('language').eq('user_id', A.id)).data, []);
+    assert.equal((await A.c.from('user_settings').select('language').single()).data.language, 'en');
   });
 
   await t.test('owner cannot be changed by update', async () => {
@@ -102,6 +119,17 @@ test('RLS: users can only see and change their own rows', { skip }, async (t) =>
     assert.ok((await A.c.from('internships').update({ start_date: '2027-05-01' }).eq('user_id', A.id)).error, 'end before start rejected');
     assert.ok((await A.c.from('user_settings').update({ weekend_days: [0, 1, 2, 3, 4, 5, 6] }).eq('user_id', A.id)).error);
     assert.ok((await A.c.from('user_settings').update({ state_code: 'XXX' }).eq('user_id', A.id)).error);
+    assert.ok((await A.c.from('user_settings').update({ language: 'fr' }).eq('user_id', A.id)).error, 'only ms / en');
+    assert.ok((await A.c.from('todos').insert({ id: 't2', title: '   ' })).error, 'empty title rejected');
+    assert.ok((await A.c.from('todos').insert({ id: 't3', title: 'x', priority: 'urgent' })).error, 'bad priority rejected');
+    assert.ok((await A.c.from('todos').insert({ id: 't4', title: 'x', category: 'party' })).error, 'bad category rejected');
+    assert.ok((await A.c.from('todos').insert({ id: 't5', title: 'x'.repeat(201) })).error, 'title too long rejected');
+    const ok = await A.c.from('todos').insert({ id: 't6', title: 'Tiada tarikh akhir' }).select('due_date,priority,category,is_completed').single();
+    assert.ifError(ok.error);
+    assert.deepEqual(ok.data, { due_date: null, priority: 'medium', category: 'other', is_completed: false }, 'no due date is allowed; defaults');
+    const before = (await A.c.from('sync_cursor').select('version').single()).data.version;
+    await A.c.from('todos').update({ is_completed: true }).eq('id', 't6');
+    assert.ok((await A.c.from('sync_cursor').select('version').single()).data.version > before, 'task changes notify other devices');
   });
 
   if (SERVICE) {
@@ -110,6 +138,7 @@ test('RLS: users can only see and change their own rows', { skip }, async (t) =>
       for (const u of [A, B]) assert.ifError((await admin.auth.admin.deleteUser(u.id)).error);
       const left = await admin.from('daily_entries').select('user_id').in('user_id', [A.id, B.id]);
       assert.deepEqual(left.data, []);
+      assert.deepEqual((await admin.from('todos').select('user_id').in('user_id', [A.id, B.id])).data, []);
     });
   }
 });

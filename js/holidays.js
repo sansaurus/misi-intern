@@ -2,6 +2,7 @@
 // user's own custom / imported holidays, minus any built-in ones they removed.
 import { BUILTIN_HOLIDAYS } from './holidays-data.js';
 import { isValidISO } from './dates.js';
+import { t } from './i18n.js';
 
 // Official weekly rest days per state (0 = Sun ... 6 = Sat).
 // Johor moved to Saturday-Sunday from 1 Jan 2025.
@@ -83,29 +84,29 @@ export function holidayMap(list) {
 export function parseHolidayImport(text) {
   const items = [];
   const errors = [];
-  const t = (text || '').trim();
-  if (!t) return { items, errors: ['Tiada data untuk diimport.'] };
-  if (t.startsWith('[') || t.startsWith('{')) {
+  const txt = (text || '').trim();
+  if (!txt) return { items, errors: [t('imp.noData')] };
+  if (txt.startsWith('[') || txt.startsWith('{')) {
     try {
-      let data = JSON.parse(t);
+      let data = JSON.parse(txt);
       if (!Array.isArray(data)) data = data.holidays || [];
       data.forEach((row, i) => {
         const date = Array.isArray(row) ? row[0] : row.date;
         const name = Array.isArray(row) ? row[1] : row.name;
-        if (isValidISO(date)) items.push({ date, name: String(name || 'Cuti Umum').trim() });
-        else errors.push(`Baris ${i + 1}: tarikh tidak sah (${date})`);
+        if (isValidISO(date)) items.push({ date, name: String(name || t('hol.defaultName')).trim() });
+        else errors.push(t('imp.badDate', { n: i + 1, v: date }));
       });
     } catch (e) {
-      errors.push('JSON tidak sah: ' + e.message);
+      errors.push(t('imp.badJson', { msg: e.message }));
     }
     return { items, errors };
   }
-  t.split(/\r?\n/).forEach((line, i) => {
+  txt.split(/\r?\n/).forEach((line, i) => {
     const l = line.trim();
     if (!l || l.startsWith('#') || /^tarikh|^date/i.test(l)) return;
     const m = /^(\d{4}-\d{2}-\d{2})\s*[,;\t]\s*"?(.*?)"?\s*$/.exec(l);
-    if (m && isValidISO(m[1])) items.push({ date: m[1], name: m[2] || 'Cuti Umum' });
-    else errors.push(`Baris ${i + 1}: format mesti "YYYY-MM-DD,Nama Cuti" (${l.slice(0, 40)})`);
+    if (m && isValidISO(m[1])) items.push({ date: m[1], name: m[2] || t('hol.defaultName') });
+    else errors.push(t('imp.badLine', { n: i + 1, v: l.slice(0, 40) }));
   });
   return { items, errors };
 }

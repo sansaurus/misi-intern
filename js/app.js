@@ -1,9 +1,10 @@
 // App controller: owns the state, recalculates, renders and handles events.
 import * as D from './dates.js';
-import { computeProgress, validateSettings, buildCSV } from './calc.js';
+import { computeProgress, validateSettings, buildCSV, dayStateLabel } from './calc.js';
 import { STATES, effectiveHolidays, holidayMap, builtinForState, stateByCode, parseHolidayImport } from './holidays.js';
 import * as store from './store.js';
-import { toast, openModal, confirmDialog, downloadFile, copyText, countUp } from './ui.js';
+import { toast, openModal, confirmDialog, downloadFile, copyText, countUp, esc } from './ui.js';
+import { t, setLang, getLang, normLang, readLangPref, writeLangPref, holidayName, stateName } from './i18n.js';
 import * as V from './views.js';
 import * as cloud from './cloud.js';
 import { SyncEngine, isCloudEmpty, rowsToState, stateToRows, sameData } from './sync.js';
@@ -32,6 +33,9 @@ const ui = {
   showWeekends: false,
   calMonth: '',
   holYear: 'range',
+  todoFilter: 'all',
+  todoSearch: '',
+  todoSort: 'due',
 };
 let ctx = null;
 let prevNums = {};
@@ -43,7 +47,7 @@ const cacheKey = () => (mode === 'cloud' && user ? store.userCacheKey(user.id) :
 /** Save locally (cache) and, when signed in, queue the change for the cloud. */
 function persist() {
   if (screen !== 'app') return;
-  if (!store.save(state, localStorage, cacheKey())) toast('⚠️ Gagal menyimpan (storan penuh / disekat).');
+  if (!store.save(state, localStorage, cacheKey())) toast(t('common.saveFailed'));
   if (mode === 'cloud' && sync) sync.track(state);
 }
 
@@ -84,6 +88,7 @@ function buildCtx() {
 function render({ focusMain = false } = {}) {
   ctx = buildCtx();
   $('#tabs').hidden = screen !== 'app';
+  $('#tabs').setAttribute('aria-label', t('tab.nav'));
   if (screen !== 'app') {
     $('#hero').innerHTML = V.heroView(ctx);
     $('#main').innerHTML = screen === 'auth' ? V.authView(authMode, authOpts) : V.loadingView();
@@ -93,7 +98,7 @@ function render({ focusMain = false } = {}) {
   if (ui.holYear === 'range' && !ctx.result.valid) ui.holYear = String(D.parts(ctx.today).y);
   $('#hero').innerHTML = V.heroView(ctx);
   $('#tabs').innerHTML = V.tabsView(ui.tab);
-  const view = { dashboard: V.dashboardView, checklist: V.checklistView, kalendar: V.calendarView, cuti: V.holidaysView, tetapan: V.settingsView }[ui.tab] || V.dashboardView;
+  const view = { dashboard: V.dashboardView, checklist: V.checklistView, kalendar: V.calendarView, cuti: V.holidaysView, tugasan: V.todoView, tetapan: V.settingsView }[ui.tab] || V.dashboardView;
   const main = $('#main');
   main.innerHTML = view(ctx);
   afterRender();
@@ -138,12 +143,12 @@ function updateDatePreview(form) {
   if (!start || !end) { prev.textContent = ''; return; }
   const r = computeProgress({ startDate: start, endDate: end, weekendDays: state.settings.weekendDays, holidays: ctx.hmap, days: state.days, today: ctx.today, countToday: state.settings.countToday });
   prev.textContent = r.valid
-    ? `Pratonton: ${r.calendarDays} hari kalendar → ${r.weekdaysCount} hari asal → ${r.totalWorking} hari bekerja bersih (${r.holidaysOnWorkdays.length} cuti umum).`
+    ? t('dates.preview', { cal: r.calendarDays, base: r.weekdaysCount, net: r.totalWorking, hols: r.holidaysOnWorkdays.length })
     : '';
 }
 
 function setTab(tab, push = true) {
-  if (!V.TABS.some((t) => t.id === tab)) tab = 'dashboard';
+  if (!V.TABS.some((tb) => tb.id === tab)) tab = 'dashboard';
   ui.tab = tab;
   state.ui.tab = tab;
   persist();
@@ -169,30 +174,34 @@ function saveDates(form) {
   persist();
   ui.calMonth = '';
   ui.holYear = 'range';
-  toast(changed ? '✔ Tarikh disimpan – semua dikira semula!' : '✔ Tarikh disimpan');
+  toast(changed ? t('dates.savedRecalc') : t('dates.saved'));
   if (ui.tab === 'tetapan' || ui.tab === 'dashboard') render();
 }
 
 function exportCSV() {
   const r = ctx.result;
-  if (!r.valid) return toast('Tetapkan tarikh latihan dahulu.');
-  const csv = '﻿' + buildCSV(r, { DAYS_MS: D.DAYS_MS, student: state.settings.studentName, company: state.settings.company, stateName: ctx.stateInfo.name });
-  downloadFile(`progres-latihan-industri-${ctx.today}.csv`, csv, 'text/csv');
-  toast('📥 CSV dimuat turun');
+  if (!r.valid) return toast(t('csv.needDates'));
+  const csv = '\uFEFF' + buildCSV(r, csvMeta());
+  downloadFile(`${getLang() === 'en' ? 'internship-progress' : 'progres-latihan-industri'}-${ctx.today}.csv`, csv, 'text/csv');
+  toast(t('csv.downloaded'));
+}
+
+function csvMeta() {
+  return { student: state.settings.studentName, company: state.settings.company, stateName: stateName(ctx.stateInfo), holidayName };
 }
 
 async function resetMenu() {
   const choice = await openModal({
-    title: 'Reset',
+    title: t('reset.title'),
     tone: 'pink',
     html: `<div class="modal-body">
-      <p style="margin-top:0;font-weight:700">Pilih apa yang hendak direset:</p>
-      <button type="button" class="btn btn-block btn-yellow" data-pick="progress" style="margin-bottom:14px">Reset Progres sahaja</button>
-      <p class="muted small" style="margin:-6px 0 16px;font-weight:700">Padam tanda manual, Cuti/MC &amp; nota. <b>Tarikh latihan, nama pelajar &amp; syarikat, negeri dan cuti umum kekal.</b> Hari yang berlalu masih dikira automatik.</p>
-      <button type="button" class="btn btn-block btn-red" data-pick="all">Reset Penuh</button>
-      <p class="muted small" style="margin:8px 0 0;font-weight:700">Padam SEMUA termasuk tarikh latihan, nama pelajar &amp; syarikat dan cuti tersuai${mode === 'cloud' ? ' – di awan dan di semua peranti anda' : ''}.</p>
+      <p style="margin-top:0;font-weight:700">${t('reset.pick')}</p>
+      <button type="button" class="btn btn-block btn-yellow" data-pick="progress" style="margin-bottom:14px">${t('reset.progressOnly')}</button>
+      <p class="muted small" style="margin:-6px 0 16px;font-weight:700">${t('reset.progressHelp')}</p>
+      <button type="button" class="btn btn-block btn-red" data-pick="all">${t('set.resetAll')}</button>
+      <p class="muted small" style="margin:8px 0 0;font-weight:700">${t('reset.allHelp')}${mode === 'cloud' ? t('reset.cloudToo') : ''}.</p>
     </div>
-    <div class="modal-foot"><button type="button" class="btn btn-sm" data-close>Batal</button></div>`,
+    <div class="modal-foot"><button type="button" class="btn btn-sm" data-close>${t('common.cancel')}</button></div>`,
     onMount(dlg, close) {
       dlg.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => close(b.dataset.pick)));
     },
@@ -204,9 +213,9 @@ async function resetMenu() {
 async function resetProgress() {
   const n = Object.keys(state.days).length;
   const ok = await confirmDialog({
-    title: 'Reset Progres?',
-    message: `${n} rekod harian (tanda manual, Cuti/MC dan nota) akan dipadam. Tarikh latihan anda <b>tidak</b> akan dipadam. Teruskan?`,
-    confirmText: 'Ya, reset progres',
+    title: t('reset.progressTitle'),
+    message: t('reset.progressMsg', { n }),
+    confirmText: t('reset.progressOk'),
     danger: true,
   });
   if (!ok) return;
@@ -214,19 +223,19 @@ async function resetProgress() {
   persist();
   prevNums = {};
   render();
-  toast('Progres direset. Tarikh latihan dikekalkan.');
+  toast(t('reset.progressDone'));
 }
 
 async function resetAll() {
   const ok = await confirmDialog({
-    title: 'Reset Penuh?',
-    message: `Semua data akan dipadam: tarikh latihan, nama pelajar &amp; syarikat, rekod harian, nota, cuti tersuai dan tetapan${mode === 'cloud' ? ' <b>di awan dan di semua peranti yang log masuk ke akaun ini</b>' : ''}. Tindakan ini tidak boleh dibatalkan.`,
-    confirmText: 'Padam semua',
+    title: t('reset.allTitle'),
+    message: t('reset.allMsg', { cloud: mode === 'cloud' ? t('reset.allCloud') : '' }),
+    confirmText: t('reset.allOk'),
     danger: true,
     requireText: 'RESET',
   });
   if (!ok) return;
-  state = store.resetAll();
+  state = store.resetAll(state); // keeps the chosen language
   persist();
   if (mode === 'cloud' && sync) sync.flush();
   prevNums = {};
@@ -234,7 +243,7 @@ async function resetAll() {
   ui.calMonth = '';
   history.replaceState(null, '', '#dashboard');
   render();
-  toast('Semua data telah dipadam.');
+  toast(t('reset.allDone'));
 }
 
 function setDay(date, patch) {
@@ -252,10 +261,10 @@ function toggleDay(date) {
   const elapsed = date < ctx.today || (e.isToday && state.settings.countToday);
   let next;
   if (e.state === 'done') next = elapsed ? 'undone' : undefined; // today: back to auto/pending
-  else if (e.state === 'upcoming') return toast('Hari ini belum tiba 🙂');
+  else if (e.state === 'upcoming') return toast(t('chk.notArrived'));
   else next = 'done'; // today/missed/leave -> done
   setDay(date, { status: next });
-  const label = next === 'undone' ? 'Ditanda tidak hadir' : next === 'done' ? 'Ditanda selesai ✔' : 'Kembali ke auto';
+  const label = next === 'undone' ? t('chk.toastUndone') : next === 'done' ? t('chk.toastDone') : t('chk.toastAuto');
   toast(`${D.formatShort(date)}: ${label}`);
   render();
 }
@@ -272,9 +281,9 @@ function openDay(date) {
       const note = dlg.querySelector('#day-note');
       const hint = dlg.querySelector('[data-save-hint]');
       note.addEventListener('input', () => {
-        hint.textContent = 'Menyimpan…';
+        hint.textContent = t('dd.saving');
         clearTimeout(timer);
-        timer = setTimeout(() => { setDay(date, { note: note.value.trim() }); hint.textContent = '✔ Disimpan automatik'; }, 350);
+        timer = setTimeout(() => { setDay(date, { note: note.value.trim() }); hint.textContent = t('dd.saved'); }, 350);
       });
       dlg.querySelectorAll('.opt').forEach((b) => b.addEventListener('click', () => {
         const v = b.dataset.v;
@@ -282,8 +291,8 @@ function openDay(date) {
         dlg.querySelectorAll('.opt').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
         const fresh = buildCtx().result.days.find((d) => d.date === date);
         const cur = dlg.querySelector('[data-cur-state]');
-        if (cur && fresh) cur.textContent = { done: 'Selesai', missed: 'Tidak Hadir', leave: 'Cuti Rehat / MC', today: 'Hari Ini', upcoming: 'Akan Datang' }[fresh.state];
-        hint.textContent = '✔ Status disimpan';
+        if (cur && fresh) cur.textContent = dayStateLabel(fresh.state);
+        hint.textContent = t('dd.statusSaved');
       }));
     },
   }).then(() => {
@@ -308,9 +317,9 @@ async function deleteHoliday(key) {
   const h = findHoliday(key);
   if (!h) return;
   const ok = await confirmDialog({
-    title: 'Padam cuti?',
-    message: `Padam <b>${escapeHtml(h.name)}</b> (${D.formatShort(h.date)})? Tarikh ini akan dikira sebagai hari bekerja.${h.source === 'builtin' ? ' Cuti rasmi boleh dipulihkan semula kemudian.' : ''}`,
-    confirmText: 'Padam',
+    title: t('hol.delTitle'),
+    message: t('hol.delMsg', { name: escapeHtml(h.source === 'builtin' ? holidayName(h.name) : h.name), date: D.formatShort(h.date) }) + (h.source === 'builtin' ? t('hol.delOfficial') : ''),
+    confirmText: t('common.delete'),
     danger: true,
   });
   if (!ok) return;
@@ -318,7 +327,7 @@ async function deleteHoliday(key) {
   else state.holidays.disabled = [...new Set([...state.holidays.disabled, h.key])];
   persist();
   render();
-  toast('Cuti dipadam – dikira semula.');
+  toast(t('hol.deleted'));
 }
 
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -327,14 +336,14 @@ function editHoliday(key) {
   const h = findHoliday(key);
   if (!h) return;
   openModal({
-    title: 'Edit Cuti',
+    title: t('hol.editTitle'),
     tone: 'pink',
     html: `<form class="modal-body" data-edit-hol novalidate>
-      ${h.source === 'builtin' ? '<div class="notice">Ini cuti rasmi. Menyimpan perubahan akan menggantikannya dengan cuti tersuai (boleh dipulihkan).</div>' : ''}
-      <div class="field"><label for="eh-date">Tarikh</label><input class="input" type="date" id="eh-date" name="date" value="${h.date}" required></div>
-      <div class="field"><label for="eh-name">Nama</label><input class="input" id="eh-name" name="name" maxlength="80" value="${escapeHtml(h.name)}" required></div>
+      ${h.source === 'builtin' ? `<div class="notice">${t('hol.editOfficial')}</div>` : ''}
+      <div class="field"><label for="eh-date">${t('hol.date')}</label><input class="input" type="date" id="eh-date" name="date" value="${h.date}" required></div>
+      <div class="field"><label for="eh-name">${t('hol.nameLabel')}</label><input class="input" id="eh-name" name="name" maxlength="80" value="${escapeHtml(h.source === 'builtin' ? holidayName(h.name) : h.name)}" required></div>
       <div class="err-text" data-err></div>
-      <div class="modal-foot" style="padding:8px 0 0"><button type="button" class="btn btn-sm" data-close>Batal</button><button type="submit" class="btn btn-sm btn-yellow">Simpan</button></div>
+      <div class="modal-foot" style="padding:8px 0 0"><button type="button" class="btn btn-sm" data-close>${t('common.cancel')}</button><button type="submit" class="btn btn-sm btn-yellow">${t('common.save')}</button></div>
     </form>`,
     onMount(dlg, close) {
       const form = dlg.querySelector('form');
@@ -342,8 +351,8 @@ function editHoliday(key) {
         e.preventDefault();
         const date = form.date.value;
         const name = form.name.value.trim();
-        if (!D.isValidISO(date)) { form.querySelector('[data-err]').textContent = 'Tarikh tidak sah.'; return; }
-        if (!name) { form.querySelector('[data-err]').textContent = 'Sila masukkan nama cuti.'; return; }
+        if (!D.isValidISO(date)) { form.querySelector('[data-err]').textContent = t('hol.errDate'); return; }
+        if (!name) { form.querySelector('[data-err]').textContent = t('hol.errName'); return; }
         if (h.source === 'custom') {
           const c = state.holidays.custom.find((x) => x.id === h.id);
           c.date = date; c.name = name;
@@ -355,22 +364,22 @@ function editHoliday(key) {
         close(true);
       });
     },
-  }).then((saved) => { if (saved) { render(); toast('✔ Cuti dikemas kini'); } });
+  }).then((saved) => { if (saved) { render(); toast(t('hol.updated')); } });
 }
 
 function addHoliday(form) {
   const date = form.date.value;
   const name = form.name.value.trim();
   const err = $('[data-hol-error]');
-  if (!D.isValidISO(date)) { err.textContent = 'Sila pilih tarikh yang sah.'; form.date.classList.add('invalid'); return; }
-  if (!name) { err.textContent = 'Sila masukkan nama cuti.'; form.name.classList.add('invalid'); return; }
+  if (!D.isValidISO(date)) { err.textContent = t('hol.errPickDate'); form.date.classList.add('invalid'); return; }
+  if (!name) { err.textContent = t('hol.errName'); form.name.classList.add('invalid'); return; }
   const exists = ctx.holidayList.some((h) => h.date === date && h.name.toLowerCase() === name.toLowerCase());
-  if (exists) { err.textContent = 'Cuti ini sudah ada dalam senarai.'; return; }
+  if (exists) { err.textContent = t('hol.errExists'); return; }
   state.holidays.custom.push({ id: store.uid(), date, name });
   persist();
   const already = ctx.hmap.has(date);
   render();
-  toast(already ? 'Ditambah (tarikh sama tidak dikira dua kali)' : `✔ ${name} ditambah`);
+  toast(already ? t('hol.addedSameDate') : t('hol.added', { name }));
 }
 
 function importHolidays(text) {
@@ -386,46 +395,58 @@ function importHolidays(text) {
   persist();
   render();
   const box = $('[data-import-result]');
-  if (box) box.innerHTML = `✔ ${added} cuti diimport${skipped ? `, ${skipped} pendua diabaikan` : ''}.${errors.length ? `<div class="err-text">${errors.slice(0, 5).map(escapeHtml).join('<br>')}${errors.length > 5 ? `<br>…dan ${errors.length - 5} lagi` : ''}</div>` : ''}`;
-  toast(`${added} cuti diimport`);
+  if (box) box.innerHTML = `${t('hol.imported', { n: added })}${skipped ? t('hol.importedDup', { n: skipped }) : ''}.${errors.length ? `<div class="err-text">${errors.slice(0, 5).map(escapeHtml).join('<br>')}${errors.length > 5 ? `<br>${t('hol.importMore', { n: errors.length - 5 })}` : ''}</div>` : ''}`;
+  toast(t('hol.importToast', { n: added }));
 }
 
 /* ---------- backup ---------- */
 function backup() {
-  downloadFile(`sandaran-misi-intern-${ctx.today}.json`, JSON.stringify(state, null, 2), 'application/json');
-  toast('📥 Sandaran dimuat turun');
+  downloadFile(`${getLang() === 'en' ? 'backup' : 'sandaran'}-misi-intern-${ctx.today}.json`, JSON.stringify(state, null, 2), 'application/json');
+  toast(t('bk.downloaded'));
 }
 
 async function restore(file) {
   try {
     const data = JSON.parse(await file.text());
-    if (!data || !data.settings) throw new Error('Bukan fail sandaran aplikasi ini.');
-    const ok = await confirmDialog({ title: 'Pulih sandaran?', message: 'Data semasa akan digantikan dengan data dari fail sandaran.', confirmText: 'Pulihkan', danger: true });
+    if (!data || !data.settings) throw new Error(t('bk.notBackup'));
+    const ok = await confirmDialog({ title: t('bk.restoreTitle'), message: t('bk.restoreMsg'), confirmText: t('bk.restoreOk'), danger: true });
     if (!ok) return;
     state = store.sanitize(data);
+    adoptLanguage(); // older backups have no language: keep the current one
     persist();
     ui.calMonth = '';
     render();
-    toast('✔ Sandaran dipulihkan');
+    toast(t('bk.restored'));
   } catch (e) {
-    toast('⚠️ Fail tidak sah: ' + e.message);
+    toast(t('bk.invalid', { msg: e.message }));
   }
 }
 
 /* ---------- events ---------- */
 document.addEventListener('click', (e) => {
-  const t = e.target;
-  const tab = t.closest('[data-tab]');
+  const el = e.target;
+  const lang = el.closest('[data-lang]');
+  if (lang) return setLanguage(lang.dataset.lang);
+  const tab = el.closest('[data-tab]');
   if (tab) return setTab(tab.dataset.tab);
 
-  const toggle = t.closest('[data-toggle]');
+  const toggle = el.closest('[data-toggle]');
   if (toggle) { e.stopPropagation(); return toggleDay(toggle.dataset.toggle); }
 
-  const act = t.closest('[data-action]');
+  const tt = el.closest('[data-todo-toggle]');
+  if (tt) return toggleTodo(tt.dataset.todoToggle);
+  const te = el.closest('[data-todo-edit]');
+  if (te) return openTodoForm(te.dataset.todoEdit);
+  const tdl = el.closest('[data-todo-del]');
+  if (tdl) return deleteTodo(tdl.dataset.todoDel);
+  const tf = el.closest('[data-todo-filter]');
+  if (tf) { ui.todoFilter = tf.dataset.todoFilter; return render(); }
+
+  const act = el.closest('[data-action]');
   if (act && act.tagName === 'BUTTON') {
     switch (act.dataset.action) {
       case 'export-csv': return exportCSV();
-      case 'copy-csv': return copyText(buildCSV(ctx.result, { DAYS_MS: D.DAYS_MS, student: state.settings.studentName, company: state.settings.company, stateName: ctx.stateInfo.name })).then((ok) => toast(ok ? '📋 CSV disalin' : 'Gagal menyalin'));
+      case 'copy-csv': return copyText(buildCSV(ctx.result, csvMeta())).then((ok) => toast(ok ? t('csv.copied') : t('csv.copyFailed')));
       case 'reset': return resetMenu();
       case 'reset-progress': return resetProgress();
       case 'reset-all': return resetAll();
@@ -435,15 +456,18 @@ document.addEventListener('click', (e) => {
         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
         return;
       }
-      case 'weekend-default': state.settings.weekendDays = [6, 0]; persist(); render(); return toast('Hujung minggu: Sabtu & Ahad');
-      case 'weekend-state': state.settings.weekendDays = [...ctx.stateInfo.weekend]; persist(); render(); return toast(`Hujung minggu ikut ${ctx.stateInfo.name}`);
+      case 'weekend-default': state.settings.weekendDays = [6, 0]; persist(); render(); return toast(t('set.weekendToast'));
+      case 'weekend-state': state.settings.weekendDays = [...ctx.stateInfo.weekend]; persist(); render(); return toast(t('set.weekendStateToast', { state: stateName(ctx.stateInfo) }));
       case 'import-holidays': return importHolidays($('#import-text').value);
       case 'export-holidays': {
-        const rows = ctx.holidayList.map((h) => `${h.date},${h.name.includes(',') ? `"${h.name}"` : h.name}`);
-        downloadFile(`cuti-umum-${ctx.stateInfo.code}.csv`, '﻿Tarikh,Nama\r\n' + rows.join('\r\n'), 'text/csv');
-        return toast('📥 Senarai cuti dimuat turun');
+        const rows = ctx.holidayList.map((h) => {
+          const name = h.source === 'builtin' ? holidayName(h.name) : h.name;
+          return `${h.date},${/[",]/.test(name) ? `"${name.replace(/"/g, '""')}"` : name}`;
+        });
+        downloadFile(`${getLang() === 'en' ? 'public-holidays' : 'cuti-umum'}-${ctx.stateInfo.code}.csv`, `\uFEFF${t('csv.date')},${t('csv.name')}\r\n` + rows.join('\r\n'), 'text/csv');
+        return toast(t('hol.exported'));
       }
-      case 'restore-all-hol': state.holidays.disabled = []; persist(); render(); return toast('Semua cuti rasmi dipulihkan');
+      case 'restore-all-hol': state.holidays.disabled = []; persist(); render(); return toast(t('hol.restoredAll'));
       case 'sync-info': {
         setTab('tetapan');
         setTimeout(() => $('#account-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
@@ -451,28 +475,31 @@ document.addEventListener('click', (e) => {
       }
       case 'sync-now':
         if (!sync) return;
-        toast('⏳ Menyegerak…');
-        return sync.flush().then(() => sync.pull()).then(() => toast(sync?.status === 'synced' ? '☁️ Semua data disegerak' : '📴 Belum dapat disegerak – akan cuba lagi'));
+        toast(t('acc.syncing'));
+        return sync.flush().then(() => sync.pull()).then(() => toast(sync?.status === 'synced' ? t('acc.allSynced') : t('acc.notYet')));
       case 'logout': return logout();
       case 'go-login': return showAuth('login');
       case 'use-local': return startLocal();
       case 'retry-load': return user ? startCloud(user, true) : boot();
       case 'install': return installApp();
+      case 'todo-add': return openTodoForm(null);
+      case 'todo-clear-done': return clearDoneTodos();
+      case 'todo-show-all': ui.todoFilter = 'all'; ui.todoSearch = ''; return render();
     }
   }
 
-  const am = t.closest('[data-auth-mode]');
+  const am = el.closest('[data-auth-mode]');
   if (am) {
     const email = $('#auth-email')?.value || '';
     const keep = { studentName: $('#auth-student')?.value ?? authOpts.studentName, company: $('#auth-company')?.value ?? authOpts.company, stateCode: $('#auth-state')?.value ?? authOpts.stateCode };
     return showAuth(am.dataset.authMode, { email, ...keep });
   }
 
-  const f = t.closest('[data-filter]');
+  const f = el.closest('[data-filter]');
   if (f) { ui.filter = f.dataset.filter; return render(); }
-  const hy = t.closest('[data-hol-year]');
+  const hy = el.closest('[data-hol-year]');
   if (hy) { ui.holYear = hy.dataset.holYear; return render(); }
-  const cal = t.closest('[data-cal]');
+  const cal = el.closest('[data-cal]');
   if (cal) {
     if (cal.dataset.cal === 'today') ui.calMonth = D.monthKey(ctx.today);
     else {
@@ -482,20 +509,20 @@ document.addEventListener('click', (e) => {
     }
     return render();
   }
-  const cg = t.closest('[data-cal-go]');
+  const cg = el.closest('[data-cal-go]');
   if (cg) { ui.calMonth = cg.dataset.calGo; return render(); }
 
-  const hd = t.closest('[data-hol-del]');
+  const hd = el.closest('[data-hol-del]');
   if (hd) return deleteHoliday(hd.dataset.holDel);
-  const he = t.closest('[data-hol-edit]');
+  const he = el.closest('[data-hol-edit]');
   if (he) return editHoliday(he.dataset.holEdit);
-  const hr = t.closest('[data-hol-restore]');
+  const hr = el.closest('[data-hol-restore]');
   if (hr) {
     state.holidays.disabled = state.holidays.disabled.filter((k) => k !== hr.dataset.holRestore);
-    persist(); render(); return toast('Cuti rasmi dipulihkan');
+    persist(); render(); return toast(t('hol.restored'));
   }
 
-  const day = t.closest('[data-open-day]');
+  const day = el.closest('[data-open-day]');
   if (day && !$('#modal').contains(day)) return openDay(day.dataset.openDay);
 });
 
@@ -515,13 +542,20 @@ document.addEventListener('submit', (e) => {
 });
 
 let labelTimer;
+let searchTimer;
 document.addEventListener('input', (e) => {
-  const t = e.target;
-  const df = t.closest('[data-form="dates"]');
-  if (df) { t.classList.remove('invalid'); df.querySelector('[data-errors]').textContent = ''; updateDatePreview(df); }
-  if (t.closest('[data-form="add-holiday"]')) { t.classList.remove('invalid'); $('[data-hol-error]').textContent = ''; }
-  if (t.closest('[data-form="labels"]')) {
-    state.settings[t.name] = t.value;
+  const el = e.target;
+  if (el.matches('[data-todo-search]')) {
+    ui.todoSearch = el.value;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(rerenderKeepingFocus, 120);
+    return;
+  }
+  const df = el.closest('[data-form="dates"]');
+  if (df) { el.classList.remove('invalid'); df.querySelector('[data-errors]').textContent = ''; updateDatePreview(df); }
+  if (el.closest('[data-form="add-holiday"]')) { el.classList.remove('invalid'); $('[data-hol-error]').textContent = ''; }
+  if (el.closest('[data-form="labels"]')) {
+    state.settings[el.name] = el.value;
     // Update the banner immediately, save shortly after typing stops.
     $('#hero-title').textContent = V.missionTitle(state.settings.studentName);
     const pill = $('#hero-company');
@@ -533,32 +567,159 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('change', (e) => {
-  const t = e.target;
-  if (t.matches('[data-action="state"]')) {
-    state.settings.state = t.value;
+  const el = e.target;
+  if (el.matches('[data-action="state"]')) {
+    state.settings.state = el.value;
     persist();
     render();
-    toast(`Negeri: ${stateByCode(t.value).name} – cuti dikira semula`);
-  } else if (t.matches('[data-form="weekend"] input')) {
+    toast(t('hol.stateChanged', { name: stateName(stateByCode(el.value)) }));
+  } else if (el.matches('[data-form="weekend"] input')) {
     const days = [...document.querySelectorAll('[data-form="weekend"] input:checked')].map((i) => +i.value);
-    if (days.length >= 7) { t.checked = false; return toast('Sekurang-kurangnya satu hari bekerja diperlukan.'); }
+    if (days.length >= 7) { el.checked = false; return toast(t('val.noWorkday')); }
     state.settings.weekendDays = days;
     persist();
     render();
-    toast('Hujung minggu dikemas kini – dikira semula');
-  } else if (t.matches('[data-action="count-today"]')) {
-    state.settings.countToday = t.checked;
+    toast(t('set.weekendUpdated'));
+  } else if (el.matches('[data-action="count-today"]')) {
+    state.settings.countToday = el.checked;
     persist();
     render();
-  } else if (t.matches('[data-action="toggle-weekends"]')) {
-    ui.showWeekends = t.checked;
+  } else if (el.matches('[data-action="toggle-weekends"]')) {
+    ui.showWeekends = el.checked;
     render();
-  } else if (t.matches('[data-action="import-file"]') && t.files[0]) {
-    t.files[0].text().then((txt) => { $('#import-text').value = txt; importHolidays(txt); });
-  } else if (t.matches('[data-action="restore"]') && t.files[0]) {
-    restore(t.files[0]);
+  } else if (el.matches('[data-todo-sort]')) {
+    ui.todoSort = el.value;
+    render();
+  } else if (el.matches('[data-action="import-file"]') && el.files[0]) {
+    el.files[0].text().then((txt) => { $('#import-text').value = txt; importHolidays(txt); });
+  } else if (el.matches('[data-action="restore"]') && el.files[0]) {
+    restore(el.files[0]);
   }
 });
+
+/* ---------- to-do list ---------- */
+function findTodo(id) { return state.todos.find((x) => x.id === id) || null; }
+
+/** Re-render the to-do page without losing the cursor in the search box. */
+function rerenderKeepingFocus() {
+  if (screen !== 'app' || ui.tab !== 'tugasan') return;
+  const a = document.activeElement;
+  const search = a && a.matches('[data-todo-search]');
+  const pos = search ? [a.selectionStart, a.selectionEnd] : null;
+  render();
+  if (search) {
+    const s = $('[data-todo-search]');
+    if (s) { s.focus({ preventScroll: true }); try { s.setSelectionRange(pos[0], pos[1]); } catch { /* type=search */ } }
+  }
+}
+
+function openTodoForm(id) {
+  const existing = id ? findTodo(id) : null;
+  if (id && !existing) return;
+  openModal({
+    title: existing ? t('todo.editTitle') : t('todo.newTitle'),
+    tone: '',
+    html: V.todoFormHTML(existing),
+    onMount(dlg, close) {
+      const form = dlg.querySelector('[data-todo-form]');
+      const err = form.querySelector('[data-err]');
+      form.querySelector('[data-clear-due]').addEventListener('click', () => { form.due.value = ''; form.due.classList.remove('invalid'); });
+      form.addEventListener('input', (e) => { e.target.classList.remove('invalid'); err.textContent = ''; });
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const title = form.title.value.trim();
+        const due = form.due.value;
+        if (!title) { err.textContent = t('todo.errTitle'); form.title.classList.add('invalid'); form.title.focus(); return; }
+        // A half-typed date (badInput) or an impossible one is rejected; empty means "no due date".
+        if (form.due.validity.badInput || (due && !D.isValidISO(due))) { err.textContent = t('todo.errDate'); form.due.classList.add('invalid'); form.due.focus(); return; }
+        const fields = {
+          title: title.slice(0, 200),
+          description: form.description.value.trim().slice(0, 2000),
+          due,
+          priority: store.PRIORITIES.includes(form.priority.value) ? form.priority.value : 'medium',
+          category: store.CATEGORIES.includes(form.category.value) ? form.category.value : 'other',
+        };
+        if (existing) {
+          const cur = findTodo(existing.id);
+          if (cur) Object.assign(cur, fields);
+          else state.todos.push(store.sanitizeTodo({ ...existing, ...fields })); // deleted on another device meanwhile
+        } else {
+          state.todos.push(store.sanitizeTodo({ id: store.newId(), ...fields, done: false, createdAt: new Date().toISOString() }));
+        }
+        persist();
+        close(true);
+      });
+    },
+  }).then((saved) => {
+    if (!saved) return;
+    render();
+    toast(existing ? t('todo.updated') : t('todo.added'));
+  });
+}
+
+function toggleTodo(id) {
+  const td = findTodo(id);
+  if (!td) return;
+  td.done = !td.done;
+  td.completedAt = td.done ? new Date().toISOString() : '';
+  persist();
+  render();
+  toast(td.done ? t('todo.completedToast') : t('todo.reopened'));
+  // keep keyboard users on the same task after the list re-orders
+  const btn = document.querySelector(`[data-todo-toggle="${CSS.escape(id)}"]`);
+  if (btn) btn.focus({ preventScroll: true });
+}
+
+async function deleteTodo(id) {
+  const td = findTodo(id);
+  if (!td) return;
+  const ok = await confirmDialog({ title: t('todo.delTitle'), message: t('todo.delMsg', { title: esc(td.title) }), confirmText: t('common.delete'), danger: true });
+  if (!ok) return;
+  state.todos = state.todos.filter((x) => x.id !== id);
+  persist();
+  render();
+  toast(t('todo.deleted'));
+}
+
+async function clearDoneTodos() {
+  const n = state.todos.filter((x) => x.done).length;
+  if (!n) return;
+  const ok = await confirmDialog({ title: t('todo.clearTitle'), message: t('todo.clearMsg', { n }), confirmText: t('todo.clearOk'), danger: true });
+  if (!ok) return;
+  state.todos = state.todos.filter((x) => !x.done);
+  persist();
+  render();
+  toast(t('todo.cleared', { n }));
+}
+
+/* ---------- language ---------- */
+/** Apply a language to the interface only (no saving). */
+function applyLanguage(l) {
+  const lang = normLang(l) || readLangPref() || 'ms';
+  if (lang === getLang() && document.documentElement.lang === lang) return false;
+  setLang(lang);
+  return true;
+}
+
+/** User picked a language: remember it on this device and (when signed in) in the account. */
+function setLanguage(l) {
+  const lang = normLang(l);
+  if (!lang) return;
+  writeLangPref(lang);
+  const changed = applyLanguage(lang);
+  if (screen === 'app' && state.settings.language !== lang) {
+    state.settings.language = lang;
+    persist();
+  }
+  if (!changed) return;
+  if (screen === 'auth') {
+    // keep what was typed on the login / register form
+    const keep = { email: $('#auth-email')?.value ?? authOpts.email, studentName: $('#auth-student')?.value ?? authOpts.studentName, company: $('#auth-company')?.value ?? authOpts.company, stateCode: $('#auth-state')?.value ?? authOpts.stateCode };
+    authOpts = { ...authOpts, ...keep, error: '', message: '' };
+  }
+  render();
+  toast(t('lang.changed'));
+}
 
 window.addEventListener('hashchange', () => {
   const h = location.hash.slice(1);
@@ -567,9 +728,9 @@ window.addEventListener('hashchange', () => {
 
 // Keep "today" fresh: recalc when the date rolls over or the tab becomes visible.
 function checkDayChange() {
-  const t = getToday();
-  if (t !== lastToday) {
-    lastToday = t;
+  const now = getToday();
+  if (now !== lastToday) {
+    lastToday = now;
     ui.calMonth = '';
     render();
   }
@@ -578,7 +739,8 @@ setInterval(checkDayChange, 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDayChange(); });
 // Another tab changed the data -> reload it.
 window.addEventListener('storage', (e) => {
-  if (screen === 'app' && e.key === cacheKey()) { state = store.load(localStorage, cacheKey()); renderSoon(); }
+  if (screen === 'app' && e.key === cacheKey()) { state = store.load(localStorage, cacheKey()); applyLanguage(state.settings.language); renderSoon(); }
+  if (e.key === 'internTracker.lang' && screen !== 'app' && applyLanguage(e.newValue)) render();
 });
 
 /* ---------- deferred render (remote updates while typing) ---------- */
@@ -597,7 +759,10 @@ document.addEventListener('focusout', () => setTimeout(() => {
 
 /* ---------- cloud account ---------- */
 function setSyncInfo(info) {
+  const dbChanged = !!syncInfo?.dbUpdate !== !!info?.dbUpdate;
   syncInfo = info;
+  // the "database update needed" notices appear / disappear with a re-render
+  if (dbChanged && screen === 'app' && ['tetapan', 'tugasan'].includes(ui.tab)) renderSoon();
   const pill = $('#sync-pill');
   if (pill) pill.outerHTML = V.syncPill(info);
   const txt = $('[data-sync-text]');
@@ -636,10 +801,19 @@ function startLocal() {
   user = null;
   localStorage.setItem(LOCAL_MODE_KEY, '1');
   state = store.load(localStorage, store.STORAGE_KEY);
-  if (!V.TABS.some((t) => t.id === location.hash.slice(1))) ui.tab = state.ui?.tab || 'dashboard';
+  if (!V.TABS.some((tb) => tb.id === location.hash.slice(1))) ui.tab = state.ui?.tab || 'dashboard';
+  adoptLanguage();
   screen = 'app';
   ui.calMonth = '';
   render();
+}
+
+/** Language for the loaded data: the saved choice wins; otherwise keep this device's choice and save it. */
+function adoptLanguage() {
+  const saved = normLang(state.settings.language);
+  if (saved) { writeLangPref(saved); applyLanguage(saved); return false; }
+  state.settings.language = getLang();
+  return true;
 }
 
 function setBusy(form, busy, label) {
@@ -665,34 +839,34 @@ async function handleAuthSubmit(form) {
   authMessage('', '');
   form.querySelectorAll('.input').forEach((i) => i.classList.remove('invalid'));
   const fail = (msg, field) => { authMessage(msg); if (field) { form[field].classList.add('invalid'); form[field].focus(); } };
-  if (!cloud.EMAIL_RE.test(email)) return fail('Sila masukkan alamat e-mel yang sah.', 'email');
+  if (!cloud.EMAIL_RE.test(email)) return fail(t('auth.errEmail'), 'email');
   const kind = form.dataset.form;
-  if (kind !== 'forgot' && !password) return fail('Sila masukkan kata laluan.', 'password');
+  if (kind !== 'forgot' && !password) return fail(t('auth.errPassword'), 'password');
   if (kind === 'register') {
-    if (!form.studentName.value.trim()) return fail('Sila masukkan nama pelajar.', 'studentName');
-    if (!form.company.value.trim()) return fail('Sila masukkan nama syarikat / organisasi.', 'company');
-    if (password.length < cloud.MIN_PASSWORD) return fail(`Kata laluan mesti sekurang-kurangnya ${cloud.MIN_PASSWORD} aksara.`, 'password');
-    if (password !== form.password2.value) return fail('Kata laluan tidak sepadan.', 'password2');
+    if (!form.studentName.value.trim()) return fail(t('auth.errStudent'), 'studentName');
+    if (!form.company.value.trim()) return fail(t('auth.errCompany'), 'company');
+    if (password.length < cloud.MIN_PASSWORD) return fail(t('auth.errShort', { n: cloud.MIN_PASSWORD }), 'password');
+    if (password !== form.password2.value) return fail(t('auth.errMismatch'), 'password2');
   }
-  if (navigator.onLine === false) return fail('Tiada sambungan internet. Semak rangkaian anda dan cuba lagi.');
-  setBusy(form, true, kind === 'login' ? 'Sedang log masuk…' : kind === 'register' ? 'Sedang mendaftar…' : 'Menghantar…');
+  if (navigator.onLine === false) return fail(t('auth.errOffline'));
+  setBusy(form, true, kind === 'login' ? t('auth.busyLogin') : kind === 'register' ? t('auth.busyRegister') : t('auth.busySend'));
   try {
     if (kind === 'login') {
       const { user: u } = await cloud.signIn(email, password);
       await startCloud(u);
-      toast(`👋 Selamat kembali!`);
+      toast(t('auth.welcomeBack'));
     } else if (kind === 'register') {
       const { session, user: u } = await cloud.signUp(email, password, { student_name: form.studentName.value.trim().slice(0, 60), company_name: form.company.value.trim().slice(0, 100), state_code: form.stateCode.value });
       if (session) {
         await startCloud(u);
-        toast('🎉 Akaun berjaya dicipta!');
+        toast(t('auth.created'));
       } else {
-        showAuth('login', { email, message: `🎉 Akaun dicipta! Kami telah menghantar e-mel pengesahan ke <b>${email.replace(/[<>&"]/g, '')}</b>. Klik pautan dalam e-mel itu, kemudian log masuk di sini.` });
+        showAuth('login', { email, message: t('auth.checkEmail', { email: esc(email) }) });
       }
     } else {
       await cloud.sendPasswordReset(email);
       setBusy(form, false);
-      authMessage('', 'Jika e-mel ini berdaftar, pautan set semula telah dihantar. Semak peti masuk anda.');
+      authMessage('', t('auth.resetSent'));
     }
   } catch (e) {
     if (form.isConnected) { setBusy(form, false); authMessage(cloud.friendlyAuthError(e)); }
@@ -723,19 +897,21 @@ function startCloud(u, force = false) {
         // Offline (or server unreachable): keep working on this device's copy.
         state = store.load(localStorage, key);
         sync.setBaseline(stateToRows(state));
+        if (adoptLanguage()) sync.track(state);
         screen = 'app';
         render();
         sync.startRealtime();
         sync.handleError(e, 'pull');
-        toast('📴 Luar talian – guna salinan tersimpan. Perubahan akan disegerak kemudian.');
+        toast(t('auth.offlineCache'));
         return;
       }
-      $('#main').innerHTML = `<div class="view"><section class="card empty"><p>Tidak dapat memuatkan data awan.<br>${cloud.friendlyAuthError(e)}</p>
-        <button type="button" class="btn btn-sm btn-yellow" data-action="retry-load">Cuba lagi</button></section></div>`;
+      $('#main').innerHTML = `<div class="view"><section class="card empty"><p>${t('auth.loadFailed')}<br>${esc(cloud.friendlyAuthError(e))}</p>
+        <button type="button" class="btn btn-sm btn-yellow" data-action="retry-load">${t('auth.retry')}</button></section></div>`;
       return;
     }
     // Old browser data the user chose to move wins over the register-form values.
     if (await reconcile(rows) !== 'migrated') applySignupNames(rows, u);
+    adoptLanguage(); // the account's saved language wins; a first login keeps this device's choice
     state.ui = { tab: ui.tab };
     store.save(state, localStorage, key);
     screen = 'app';
@@ -756,9 +932,9 @@ function writeMigration(m) { localStorage.setItem(MIGRATION_KEY, JSON.stringify(
 
 function summary(st) {
   const s = st.settings;
-  const dates = s.startDate && s.endDate ? `${D.formatShort(s.startDate)} – ${D.formatShort(s.endDate)}` : 'tiada tarikh';
+  const dates = s.startDate && s.endDate ? `${D.formatShort(s.startDate)} – ${D.formatShort(s.endDate)}` : t('mig.noDates');
   const notes = Object.values(st.days).filter((d) => d.note).length;
-  return `<b>${escapeHtml(s.studentName || '-')}</b> · ${escapeHtml(s.company || '-')}<br>${dates} · ${Object.keys(st.days).length} rekod harian (${notes} nota) · ${st.holidays.custom.length} cuti tersuai`;
+  return `<b>${escapeHtml(s.studentName || '-')}</b> · ${escapeHtml(s.company || '-')}<br>${dates} · ${t('mig.summary', { days: Object.keys(st.days).length, notes, hols: st.holidays.custom.length, todos: st.todos.length })}`;
 }
 
 /**
@@ -790,16 +966,16 @@ async function reconcile(rows) {
 
   if (offer && cloudEmpty && !sync.pendingCount()) {
     const choice = await openModal({
-      title: 'Pindahkan data sedia ada?',
+      title: t('mig.title'),
       tone: 'turq',
       html: `<div class="modal-body">
-        <p style="margin-top:0;font-weight:700">Pelayar ini ada data latihan yang disimpan sebelum anda log masuk:</p>
+        <p style="margin-top:0;font-weight:700">${t('mig.intro')}</p>
         <div class="notice ok">${summary(legacy)}</div>
-        <p class="small" style="font-weight:700">Pindahkan ke akaun awan anda supaya boleh digunakan di semua peranti? Data asal dalam pelayar ini tidak akan dipadam.</p>
+        <p class="small" style="font-weight:700">${t('mig.question')}</p>
       </div>
       <div class="modal-foot">
-        <button type="button" class="btn btn-sm" data-pick="fresh">Mula baharu</button>
-        <button type="button" class="btn btn-sm btn-yellow" data-pick="migrate">${'Pindahkan ke awan'}</button>
+        <button type="button" class="btn btn-sm" data-pick="fresh">${t('mig.fresh')}</button>
+        <button type="button" class="btn btn-sm btn-yellow" data-pick="migrate">${t('mig.migrate')}</button>
       </div>`,
       onMount(dlg, close) { dlg.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => close(b.dataset.pick))); },
     });
@@ -807,7 +983,7 @@ async function reconcile(rows) {
       state = legacy;
       sync.setBaseline(null);
       writeMigration({ ...mig, migratedTo: user.id });
-      toast('☁️ Data dipindahkan ke akaun anda');
+      toast(t('mig.moved'));
       return 'migrated';
     }
     if (choice === 'fresh') writeMigration({ ...mig, declined: [...mig.declined, user.id] });
@@ -823,17 +999,17 @@ async function reconcile(rows) {
 
   if (sameData(legacy, cloudState)) { writeMigration({ ...mig, migratedTo: user.id }); return; }
   const choice = await openModal({
-    title: 'Data awan sudah wujud',
+    title: t('mig.conflictTitle'),
     tone: 'pink',
     html: `<div class="modal-body">
-      <p style="margin-top:0;font-weight:700">Akaun ini sudah ada data di awan, dan pelayar ini juga ada data lain. Pilih data yang hendak digunakan:</p>
-      <div class="label">☁️ Data awan (akaun)</div><div class="notice ok">${summary(cloudState)}</div>
-      <div class="label">💾 Data dalam pelayar ini</div><div class="notice">${summary(legacy)}</div>
-      <p class="muted small" style="font-weight:700">Data pelayar ini tidak akan dipadam walau apa pun pilihan anda. <button type="button" class="linkish" style="display:inline;margin:0;padding:0" data-pick="backup">Muat turun sandaran data pelayar</button></p>
+      <p style="margin-top:0;font-weight:700">${t('mig.conflictIntro')}</p>
+      <div class="label">${t('mig.cloudData')}</div><div class="notice ok">${summary(cloudState)}</div>
+      <div class="label">${t('mig.browserData')}</div><div class="notice">${summary(legacy)}</div>
+      <p class="muted small" style="font-weight:700">${t('mig.neverDeleted')} <button type="button" class="linkish" style="display:inline;margin:0;padding:0" data-pick="backup">${t('mig.backup')}</button></p>
     </div>
     <div class="modal-foot">
-      <button type="button" class="btn btn-sm btn-red" data-pick="replace">Ganti data awan</button>
-      <button type="button" class="btn btn-sm btn-yellow" data-pick="cloud">Guna data awan</button>
+      <button type="button" class="btn btn-sm btn-red" data-pick="replace">${t('mig.replace')}</button>
+      <button type="button" class="btn btn-sm btn-yellow" data-pick="cloud">${t('mig.useCloud')}</button>
     </div>`,
     onMount(dlg, close) {
       dlg.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => {
@@ -845,16 +1021,16 @@ async function reconcile(rows) {
   if (choice === 'cloud') { writeMigration({ ...mig, declined: [...mig.declined, user.id] }); return; }
   if (choice === 'replace') {
     const ok = await confirmDialog({
-      title: 'Ganti data awan?',
-      message: 'Data latihan di awan (dan di semua peranti lain yang log masuk ke akaun ini) akan <b>digantikan</b> dengan data pelayar ini.',
-      confirmText: 'Ganti data awan',
+      title: t('mig.replaceTitle'),
+      message: t('mig.replaceMsg'),
+      confirmText: t('mig.replace'),
       danger: true,
-      requireText: 'GANTI',
+      requireText: getLang() === 'en' ? 'REPLACE' : 'GANTI',
     });
     if (ok) {
       state = legacy; // baseline = cloud rows, so the next track() uploads the differences
       writeMigration({ ...mig, migratedTo: user.id });
-      toast('☁️ Data awan digantikan dengan data pelayar ini');
+      toast(t('mig.replaced'));
     }
   }
   // closed without choosing: keep cloud data, ask again next time
@@ -864,9 +1040,11 @@ function applyRemoteState(next) {
   if (screen !== 'app' || mode !== 'cloud') return;
   if (sameData(next, state)) return;
   next.ui = state.ui;
+  const langOnly = sameData({ ...next, settings: { ...next.settings, language: state.settings.language } }, state);
   state = next;
   store.save(state, localStorage, cacheKey());
-  toast('🔄 Dikemas kini dari peranti lain');
+  if (normLang(state.settings.language)) { writeLangPref(state.settings.language); applyLanguage(state.settings.language); }
+  if (!langOnly) toast(t('remote.updated'));
   renderSoon();
 }
 
@@ -875,16 +1053,16 @@ async function logout() {
   if (sync && sync.pendingCount()) await sync.flush();
   if (sync && sync.pendingCount()) {
     const ok = await confirmDialog({
-      title: 'Perubahan belum disegerak',
-      message: `${sync.pendingCount()} perubahan belum dihantar ke awan (tiada sambungan). Jika log keluar sekarang, perubahan itu akan hilang. Log keluar juga?`,
-      confirmText: 'Log keluar juga',
+      title: t('out.pendingTitle'),
+      message: t('out.pendingMsg', { n: sync.pendingCount() }),
+      confirmText: t('out.anyway'),
       danger: true,
     });
     if (!ok) return;
   }
   loggingOut = true;
   try { await cloud.signOut(); } catch (e) { console.warn(e); }
-  await endCloudSession(true, 'Anda telah log keluar. Data anda selamat di awan.');
+  await endCloudSession(true, t('auth.loggedOut'));
   loggingOut = false;
 }
 
@@ -908,13 +1086,13 @@ async function endCloudSession(clear, message) {
 
 function openNewPasswordDialog() {
   openModal({
-    title: 'Tetapkan Kata Laluan Baharu',
+    title: t('auth.newPwTitle'),
     tone: 'turq',
     html: `<form class="modal-body" data-new-pw novalidate>
-      <div class="field"><label for="np1">Kata laluan baharu</label><input class="input" type="password" id="np1" autocomplete="new-password" minlength="8"></div>
-      <div class="field"><label for="np2">Sahkan kata laluan</label><input class="input" type="password" id="np2" autocomplete="new-password"></div>
+      <div class="field"><label for="np1">${t('auth.newPw')}</label><input class="input" type="password" id="np1" autocomplete="new-password" minlength="8"></div>
+      <div class="field"><label for="np2">${t('auth.newPw2')}</label><input class="input" type="password" id="np2" autocomplete="new-password"></div>
       <div class="err-text" data-err></div>
-      <div class="modal-foot" style="padding:8px 0 0"><button type="submit" class="btn btn-sm btn-yellow" data-submit><span>Simpan</span></button></div>
+      <div class="modal-foot" style="padding:8px 0 0"><button type="submit" class="btn btn-sm btn-yellow" data-submit><span>${t('common.save')}</span></button></div>
     </form>`,
     onMount(dlg, close) {
       const f = dlg.querySelector('form');
@@ -922,11 +1100,11 @@ function openNewPasswordDialog() {
         e.preventDefault();
         const a = f.querySelector('#np1').value;
         const err = f.querySelector('[data-err]');
-        if (a.length < cloud.MIN_PASSWORD) { err.textContent = `Sekurang-kurangnya ${cloud.MIN_PASSWORD} aksara.`; return; }
-        if (a !== f.querySelector('#np2').value) { err.textContent = 'Kata laluan tidak sepadan.'; return; }
+        if (a.length < cloud.MIN_PASSWORD) { err.textContent = t('auth.minChars', { n: cloud.MIN_PASSWORD }); return; }
+        if (a !== f.querySelector('#np2').value) { err.textContent = t('auth.errMismatch'); return; }
         const btn = f.querySelector('[data-submit]');
         btn.classList.add('loading');
-        try { await cloud.updatePassword(a); close(true); toast('🔑 Kata laluan dikemas kini'); }
+        try { await cloud.updatePassword(a); close(true); toast(t('auth.pwUpdated')); }
         catch (x) { err.textContent = cloud.friendlyAuthError(x); btn.classList.remove('loading'); }
       });
     },
@@ -951,18 +1129,19 @@ function registerServiceWorker() {
   if (typeof __DEV__ !== 'undefined' && __DEV__) return; // no caching while developing
   const secure = location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname);
   if ('serviceWorker' in navigator && secure && !/[?&]nosw\b/.test(location.search)) {
-    navigator.serviceWorker.register('sw.js').catch((e) => console.info('Service worker tidak didaftarkan:', e.message));
+    navigator.serviceWorker.register('sw.js').catch((e) => console.info('Service worker not registered:', e.message));
   }
 }
 
 /* ---------- boot ---------- */
 async function boot() {
+  setLang(readLangPref() || 'ms'); // this device's choice until an account says otherwise
   const hashTab = location.hash.slice(1);
-  if (V.TABS.some((t) => t.id === hashTab)) ui.tab = hashTab;
+  if (V.TABS.some((tb) => tb.id === hashTab)) ui.tab = hashTab;
   // An expired / invalid e-mail link comes back as #error=...&error_description=...
   const hp = new URLSearchParams(location.hash.slice(1));
   if (hp.get('error_description')) {
-    authOpts.error = 'Pautan e-mel tidak sah atau telah tamat tempoh. Sila minta pautan baharu.';
+    authOpts.error = t('auth.linkInvalid');
     history.replaceState(null, '', location.pathname + location.search);
   }
   if (!cloud.cloudEnabled) return startLocal(); // no Supabase configured: original behaviour
@@ -975,7 +1154,7 @@ async function boot() {
       setTimeout(() => startCloud(session.user), 0);
     }
     if (event === 'SIGNED_OUT' && mode === 'cloud' && !loggingOut) {
-      setTimeout(() => endCloudSession(false, 'Sesi anda telah tamat. Sila log masuk semula.'), 0);
+      setTimeout(() => endCloudSession(false, t('auth.sessionEnded')), 0);
     }
   });
   let session = null;
@@ -987,7 +1166,7 @@ async function boot() {
   const legacy = store.load(localStorage, store.STORAGE_KEY);
   showAuth('login', {
     ...authOpts,
-    message: authOpts.error ? '' : store.hasUserData(legacy) ? 'Data latihan anda dalam pelayar ini selamat. Log masuk atau daftar untuk memindahkannya ke awan, atau teruskan tanpa akaun.' : '',
+    message: authOpts.error ? '' : store.hasUserData(legacy) ? t('auth.browserData') : '',
   });
 }
 

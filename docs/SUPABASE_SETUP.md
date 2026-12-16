@@ -6,8 +6,17 @@ The app also works **without** Supabase. If you skip this guide, it runs in "thi
 
 You need:
 - Node.js 18 or newer (`node -v` to check)
-- This project folder (`intern-tracker`)
+- This project folder (`misi-intern`)
 - About 15 minutes
+
+> ### Already set up before? Run the update (To-Do List + BM/EN language)
+> If your Supabase project already works with the app, you only need **one** extra step:
+> 1. Supabase → **SQL Editor** → **New query**.
+> 2. Paste the whole file `supabase/migrations/20261217000000_todos_language.sql` and click **Run**.
+>    If Supabase asks *"Run without RLS / Run and enable RLS"*, choose **Run and enable RLS** (the file turns RLS on itself, either choice is safe).
+> 3. Done. It adds the `todos` table (with RLS) and a `language` column. It is safe to run more than once.
+>
+> Until you run it, everything else keeps syncing. New tasks are kept on each device (and the app shows *"Kemas kini pangkalan data diperlukan"*); they upload automatically once the file has been run.
 
 ---
 
@@ -69,18 +78,20 @@ The values are put into the built files in `dist/` at build time. After you chan
 1. In Supabase, open **SQL Editor** (left sidebar) → **New query**.
 2. Open the file `supabase/migrations/20261216000000_internship_tracker.sql` from this project in a text editor. Select all, copy, and paste it into the SQL Editor.
 3. Click **Run**. You should see *"Success. No rows returned"*.
+3b. Do the same with the second file, `supabase/migrations/20261217000000_todos_language.sql` (To-Do List + language). Always run the files in this order.
    - Supabase may warn that the query contains destructive operations or changes permissions. That refers to the `revoke` lines, which **remove** access for logged-out visitors. Click **Run this query**.
    - If you get *"relation ... already exists"*, the script was already run. You don't need to run it again.
-4. Open **Table Editor**. You should see 7 tables:
+4. Open **Table Editor**. You should see 8 tables:
 
    | Table | Holds |
    |---|---|
    | `profiles` | student name, company name |
    | `internships` | start date, end date |
-   | `user_settings` | state, weekend days, "count today" option |
+   | `user_settings` | state, weekend days, "count today" option, interface language (`ms` / `en`) |
    | `daily_entries` | per-day checklist status (done / absent / leave) and note |
    | `custom_holidays` | holidays you added or edited |
    | `disabled_holidays` | official holidays you removed |
+   | `todos` | your To-Do List: title, description, due date (optional), priority, category, done / not done |
    | `sync_cursor` | a change counter used to tell your other devices to refresh |
 
    Progress, remaining days and weeks are **not stored**. The app always recalculates them from the dates, so they can't go out of date. The official Malaysian holiday list is built into the app; only your own changes are stored.
@@ -91,7 +102,7 @@ The SQL file from step 5 already did this. Check it:
 
 1. Open **Authentication** → **Policies** (or **Database** → **Policies**).
 2. Every table should show **RLS enabled**, with these policies:
-   - `own rows: select`, `own rows: insert`, `own rows: update`, `own rows: delete` on the six data tables
+   - `own rows: select`, `own rows: insert`, `own rows: update`, `own rows: delete` on the seven data tables (including `todos`)
    - only `own rows: select` on `sync_cursor` (the app can read it but never write it)
 
    Each policy says `(select auth.uid()) = user_id`: *a logged-in user can only see, add, change or delete rows that belong to their own account.*
@@ -100,7 +111,7 @@ The SQL file from step 5 already did this. Check it:
    - Rows can't be moved to another user.
    - Logged-out visitors (`anon`) have no access at all.
 
-   Your friend can have their own account on the same app, but they can never read, edit or delete your internship data, and you can't touch theirs.
+   Your friend can have their own account on the same app, but they can never read, edit or delete your internship data or your tasks, and you can't touch theirs.
 
 > If the dashboard ever shows a table with **"RLS disabled"** or *"Unrestricted"*, something went wrong. Run the SQL file again on a fresh project, or ask for help before using the app.
 
@@ -191,7 +202,7 @@ The pill under the banner shows the cloud status. Tap it to open the account car
 | ☁️ Disegerak | Everything is saved in the cloud |
 | ⏳ Menyegerak… | Uploading or downloading |
 | 📴 Luar talian | No internet; changes are kept on this device and sent later ("N menunggu" = N changes waiting) |
-| ⚠️ Ralat segerak | The server rejected a change or another error happened; tap for details and **Segerak Sekarang** to retry |
+| ⚠️ Ralat segerak | The server rejected a change or another error happened; tap for details and **Segerak Sekarang** to retry. If the account card says **Kemas kini pangkalan data diperlukan**, run the update SQL file (top of this guide) |
 | 💾 Peranti ini sahaja | Not logged in; data stays only in this browser |
 
 If you edit on two devices at the same time, the most recent change to the same item wins.
@@ -206,6 +217,8 @@ If you edit on two devices at the same time, the most recent change to the same 
 | Confirmation link opens the wrong page | Add the exact app address to **Redirect URLs** and **Site URL** (step 7.2) |
 | "Terlalu banyak cubaan." | Supabase email rate limit. Wait an hour or set up custom SMTP (step 7.3) |
 | Sync pill stays ⚠️ | Make sure the SQL in step 5 ran successfully and the project isn't paused |
+| "Kemas kini pangkalan data diperlukan" / "Database update needed" | Run `supabase/migrations/20261217000000_todos_language.sql` in the SQL Editor. Tasks waiting on your devices upload by themselves afterwards |
+| Tasks don't appear on my other device | Same as above; also check both devices are logged in to the same account |
 | Build says the key is a service_role / secret key | You copied the wrong key. Use the publishable or anon public key |
 
 ## For developers: local Supabase and automated tests
@@ -222,9 +235,10 @@ Put the local `API_URL` and `ANON_KEY` into `.env`. Emails are caught by Mailpit
 
 | Command | What it tests |
 |---|---|
-| `npm test` | Calculations, storage, name migration, sync diff logic |
+| `npm test` | Calculations, storage, name migration, sync diff logic, to-do logic, translations, "database not updated yet" fallback |
 | `npm run test:e2e` | Original features in Chromium (start `npm start` first) |
+| `npm run test:todo` | To-Do List and the BM / EN switch in Chromium, incl. phone / tablet / desktop sizes |
 | `npm run test:rls` | Security: two users, cross-user read/write/delete blocked, fake user ids ignored |
-| `npm run test:cloud` | Full browser flow: register, confirm, login, sync between two devices, offline, migration, logout, PWA (needs `npm run preview` with a cloud build) |
+| `npm run test:cloud` | Full browser flow: register, confirm, login, sync between two devices (incl. tasks and language), offline, migration, logout, PWA (needs `npm run preview` with a cloud build) |
 
 `test:rls` and `test:cloud` need `SUPABASE_URL`, `SUPABASE_ANON_KEY` and, for creating test users, `SUPABASE_SERVICE_ROLE_KEY` in the **terminal environment**. Only do this against the **local** stack, never with your real project's service key, and never put that key in `.env`.

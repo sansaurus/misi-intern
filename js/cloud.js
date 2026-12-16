@@ -3,6 +3,7 @@
 // from environment variables (see scripts/build.js and .env.example).
 // The service-role / secret key must never be used here; the build refuses it.
 import { createClient } from '@supabase/supabase-js';
+import { t } from './i18n.js';
 
 /* global __SUPABASE_URL__, __SUPABASE_ANON_KEY__ */
 export const CLOUD_URL = typeof __SUPABASE_URL__ !== 'undefined' ? __SUPABASE_URL__ : '';
@@ -35,24 +36,24 @@ export function appUrl() {
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export const MIN_PASSWORD = 8;
 
-/** Turn Supabase / network errors into short friendly Malay messages. */
+/** Turn Supabase / network errors into short friendly messages (current language). */
 export function friendlyAuthError(err) {
   if (!err) return '';
   const code = err.code || '';
   const msg = String(err.message || err);
   if (err.name === 'AuthRetryableFetchError' || /failed to fetch|network|load failed/i.test(msg) || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
-    return 'Tiada sambungan internet. Semak rangkaian anda dan cuba lagi.';
+    return t('err.network');
   }
-  if (code === 'invalid_credentials' || /invalid login credentials/i.test(msg)) return 'E-mel atau kata laluan tidak betul.';
-  if (code === 'email_not_confirmed' || /email not confirmed/i.test(msg)) return 'E-mel belum disahkan. Klik pautan dalam e-mel pengesahan (semak juga folder spam).';
-  if (code === 'user_already_exists' || code === 'email_exists' || /already registered|already exists/i.test(msg)) return 'E-mel ini sudah didaftarkan. Sila log masuk.';
-  if (code === 'weak_password' || /password should be|weak password/i.test(msg)) return `Kata laluan terlalu lemah. Guna sekurang-kurangnya ${MIN_PASSWORD} aksara dengan huruf dan nombor.`;
-  if (code === 'same_password') return 'Kata laluan baharu mesti berbeza daripada yang lama.';
-  if (code === 'signup_disabled' || /signups not allowed/i.test(msg)) return 'Pendaftaran akaun baharu sedang ditutup.';
-  if (code === 'email_address_invalid' || /invalid email|unable to validate email/i.test(msg)) return 'Alamat e-mel tidak sah.';
-  if (err.status === 429 || /rate limit|too many/i.test(msg)) return 'Terlalu banyak cubaan. Tunggu sebentar dan cuba lagi.';
-  if (/session/i.test(msg) && /missing|expired/i.test(msg)) return 'Sesi tamat. Sila log masuk semula.';
-  return 'Ralat: ' + msg;
+  if (code === 'invalid_credentials' || /invalid login credentials/i.test(msg)) return t('err.invalidCredentials');
+  if (code === 'email_not_confirmed' || /email not confirmed/i.test(msg)) return t('err.notConfirmed');
+  if (code === 'user_already_exists' || code === 'email_exists' || /already registered|already exists/i.test(msg)) return t('err.exists');
+  if (code === 'weak_password' || /password should be|weak password/i.test(msg)) return t('err.weak', { n: MIN_PASSWORD });
+  if (code === 'same_password') return t('err.samePassword');
+  if (code === 'signup_disabled' || /signups not allowed/i.test(msg)) return t('err.signupDisabled');
+  if (code === 'email_address_invalid' || /invalid email|unable to validate email/i.test(msg)) return t('err.badEmail');
+  if (err.status === 429 || /rate limit|too many/i.test(msg)) return t('err.rateLimit');
+  if (/session/i.test(msg) && /missing|expired/i.test(msg)) return t('err.session');
+  return t('err.generic', { msg });
 }
 
 export async function signUp(email, password, metadata = {}) {

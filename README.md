@@ -15,8 +15,9 @@ npm start            # http://localhost:5173  (rebuilds on save)
 `npm run build` writes the site to **`dist/`** (upload this folder to any HTTPS host) and a single-file copy, **`dist/misi-intern.html`**.
 
 ```bash
-npm test             # unit tests (calculations, storage, sync logic)
+npm test             # unit tests (calculations, storage, sync, to-do list, translations)
 npm run test:e2e     # browser tests in Chromium (start `npm start` first)
+npm run test:todo    # To-Do List + BM/EN switch in Chromium (start `npm start` first)
 ```
 
 Tip: add `?today=2027-03-01` to the URL to preview how the app will look on another date.
@@ -35,7 +36,7 @@ Each account can only see its own data. Row Level Security on every table enforc
 
 Short version:
 1. Create a project.
-2. Run `supabase/migrations/20261216000000_internship_tracker.sql` in the SQL Editor.
+2. Run `supabase/migrations/20261216000000_internship_tracker.sql` in the SQL Editor, then `supabase/migrations/20261217000000_todos_language.sql` (To-Do List + language). **Existing projects only need the second file.**
 3. Copy `.env.example` to `.env` and fill in `SUPABASE_URL` and `SUPABASE_ANON_KEY` (the public anon/publishable key, **never** the service_role key).
 4. Run `npm run build`.
 
@@ -53,7 +54,14 @@ The app is also a **PWA**: once it is served over HTTPS, it can be installed on 
 | **Checklist** | Working days grouped by week. Past days are ticked **automatically**. Tap a box to override (done ↔ absent). Tap a row for Cuti/MC and notes. Filters: this week / not done / has notes / marked by hand |
 | **Kalendar** | Month view: done, upcoming, public holidays, weekends, Cuti/MC, absent, today, and a dot for notes |
 | **Cuti Umum** | Pick a state (default Johor). Official national, state and replacement (cuti ganti) holidays. Add, edit, delete and restore holidays. Import a list for a new year (CSV/JSON) |
+| **Senarai Tugasan / To-Do List** | Your own tasks: title, description, optional due date, priority (Rendah/Sederhana/Tinggi), category. Stats (total, completed, pending, overdue), sections (overdue, today, upcoming, no date, completed), filters, search by title, sort (due date, priority, newest, A–Z), edit, delete with confirmation, clear completed. Tasks without a due date are never overdue |
 | **Tetapan** | Start/end dates (validated, with a live preview), weekend days, count today, Student Name / Company (shown in the banner), account & sync, install app, CSV export, JSON backup/restore, Reset Progress / Full Reset |
+
+## Bahasa Melayu / English
+
+Switch with the **BM | EN** button in the banner (also on the login page) or in **Tetapan → Bahasa / Language**. The whole interface changes, including dates, holiday names, CSV headings, dialogs and errors. Your own text (names, company, notes, task titles and descriptions) is never translated. The choice is saved on the device and in your account, so it follows you to other devices and after logout/login. Bahasa Melayu is the default. Switching never changes any data or calculation.
+
+All interface text is in `js/i18n.js` (one `[BM, EN]` pair per key); `npm test` checks that every key used in the code exists in both languages.
 
 ## How the calculations work (`js/calc.js`)
 
@@ -92,6 +100,9 @@ js/dates.js           pure date helpers (timezone-safe)
 js/calc.js            calculation engine + CSV builder (no DOM)
 js/holidays.js        state list, holiday merging/dedupe, import parser
 js/holidays-data.js   official holiday dataset (generated)
+js/holidays-names-en.js  English names of the official holidays (generated)
+js/i18n.js            BM / EN interface text, language switch helpers
+js/todos.js           To-Do List logic: sections, stats, filters, search, sort (no DOM)
 js/store.js           local cache load/save/reset, v1 → v2 data migration
 js/cloud.js           Supabase client + auth (sign up / in / out / reset)
 js/sync.js            cloud sync engine (diff, offline queue, realtime)

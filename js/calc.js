@@ -1,8 +1,9 @@
 // Internship calculation engine. Pure functions only: no DOM, no storage.
-import { isValidISO, eachDay, weekday, diffDays, startOfWeek, compare } from './dates.js';
+import { isValidISO, eachDay, weekday, diffDays, startOfWeek, compare, dayName } from './dates.js';
+import { t } from './i18n.js';
 
 export const MILESTONES = [
-  { pct: 0, label: 'Mula Lapor Diri' },
+  { pct: 0, get label() { return t('ms.start'); } },
   { pct: 25, label: 'Shiro' },
   { pct: 50, label: 'Chocobi' },
   { pct: 75, label: 'Kapten' },
@@ -15,25 +16,21 @@ export const STATUS = {
   COMPLETED: 'completed',
 };
 
-export const STATUS_LABEL = {
-  not_started: 'Belum Mula',
-  in_progress: 'Sedang Berjalan',
-  completed: 'Tamat',
-};
+export const statusLabel = (status) => t(`status.${status}`);
 
 export const MAX_RANGE_DAYS = 1100; // ~3 years
 
 /** Returns a list of human readable problems (empty list = valid). */
 export function validateSettings({ startDate, endDate, weekendDays }) {
   const errors = [];
-  if (!startDate) errors.push('Sila masukkan tarikh mula.');
-  else if (!isValidISO(startDate)) errors.push('Tarikh mula tidak sah.');
-  if (!endDate) errors.push('Sila masukkan tarikh tamat.');
-  else if (!isValidISO(endDate)) errors.push('Tarikh tamat tidak sah.');
+  if (!startDate) errors.push(t('val.startMissing'));
+  else if (!isValidISO(startDate)) errors.push(t('val.startInvalid'));
+  if (!endDate) errors.push(t('val.endMissing'));
+  else if (!isValidISO(endDate)) errors.push(t('val.endInvalid'));
   if (errors.length) return errors;
-  if (compare(endDate, startDate) < 0) errors.push('Tarikh tamat mestilah sama atau selepas tarikh mula.');
-  else if (diffDays(startDate, endDate) > MAX_RANGE_DAYS) errors.push('Tempoh latihan terlalu panjang (maksimum 3 tahun).');
-  if ((weekendDays || []).length >= 7) errors.push('Sekurang-kurangnya satu hari bekerja diperlukan dalam seminggu.');
+  if (compare(endDate, startDate) < 0) errors.push(t('val.endBeforeStart'));
+  else if (diffDays(startDate, endDate) > MAX_RANGE_DAYS) errors.push(t('val.tooLong'));
+  if ((weekendDays || []).length >= 7) errors.push(t('val.noWorkday'));
   return errors;
 }
 
@@ -109,7 +106,7 @@ export function computeProgress({ startDate, endDate, weekendDays = [6, 0], holi
   }
 
   if (totalWorking === 0) {
-    return { valid: false, errors: ['Tiada hari bekerja dalam tempoh ini (semua hujung minggu / cuti umum).'] };
+    return { valid: false, errors: [t('val.noWorkingDays')] };
   }
 
   const status = compare(today, startDate) < 0 ? STATUS.NOT_STARTED : compare(today, endDate) > 0 ? STATUS.COMPLETED : STATUS.IN_PROGRESS;
@@ -133,7 +130,7 @@ export function computeProgress({ startDate, endDate, weekendDays = [6, 0], holi
     valid: true,
     errors: [],
     status,
-    statusLabel: STATUS_LABEL[status],
+    get statusLabel() { return statusLabel(status); },
     startDate,
     endDate,
     today,
@@ -163,14 +160,8 @@ export function computeProgress({ startDate, endDate, weekendDays = [6, 0], holi
   };
 }
 
-export const DAY_STATE_LABEL = {
-  done: 'Selesai',
-  missed: 'Tidak Hadir',
-  leave: 'Cuti Rehat / MC',
-  today: 'Hari Ini',
-  upcoming: 'Akan Datang',
-  off: 'Cuti',
-};
+/** Label of a day state (done / missed / leave / today / upcoming / off). */
+export const dayStateLabel = (state) => t(`day.${state}`);
 
 function csvCell(v) {
   const s = String(v ?? '');
@@ -179,30 +170,31 @@ function csvCell(v) {
 
 /** Build the CSV export text (summary + one row per date). */
 export function buildCSV(result, meta = {}) {
-  const { DAYS_MS } = meta;
+  const day = meta.DAYS_MS ? (wd) => meta.DAYS_MS[wd] : dayName;
   const rows = [];
-  rows.push(['Penjejak Latihan Industri']);
-  if (meta.student) rows.push(['Nama Pelajar', meta.student]);
-  if (meta.company) rows.push(['Syarikat', meta.company]);
-  rows.push(['Tarikh Mula', result.startDate]);
-  rows.push(['Tarikh Tamat', result.endDate]);
-  if (meta.stateName) rows.push(['Negeri', meta.stateName]);
-  rows.push(['Status', result.statusLabel]);
-  rows.push(['Tempoh Kalendar (hari)', result.calendarDays]);
-  rows.push(['Hari Bekerja Bersih', result.totalWorking]);
-  rows.push(['Hari Selesai', result.completed]);
-  rows.push(['Baki Hari Bekerja', result.remaining]);
-  rows.push(['Cuti Rehat / MC', result.leave]);
-  rows.push(['Tidak Hadir', result.missed]);
-  rows.push(['Cuti Umum (hari bekerja)', result.holidaysOnWorkdays.length]);
-  rows.push(['Progres (%)', result.percent]);
-  rows.push(['Dieksport pada', result.today]);
+  rows.push([t('csv.title')]);
+  if (meta.student) rows.push([t('csv.student'), meta.student]);
+  if (meta.company) rows.push([t('csv.company'), meta.company]);
+  rows.push([t('csv.start'), result.startDate]);
+  rows.push([t('csv.end'), result.endDate]);
+  if (meta.stateName) rows.push([t('csv.state'), meta.stateName]);
+  rows.push([t('csv.status'), result.statusLabel]);
+  rows.push([t('csv.calendarDays'), result.calendarDays]);
+  rows.push([t('csv.net'), result.totalWorking]);
+  rows.push([t('csv.done'), result.completed]);
+  rows.push([t('csv.remaining'), result.remaining]);
+  rows.push([t('csv.leave'), result.leave]);
+  rows.push([t('csv.missed'), result.missed]);
+  rows.push([t('csv.hols'), result.holidaysOnWorkdays.length]);
+  rows.push([t('csv.pct'), result.percent]);
+  rows.push([t('csv.exported'), result.today]);
   rows.push([]);
-  rows.push(['Tarikh', 'Hari', 'Jenis', 'Cuti Umum', 'Status', 'Ditanda Manual', 'Nota']);
+  rows.push([t('csv.date'), t('csv.day'), t('csv.type'), t('csv.holiday'), t('csv.status'), t('csv.manual'), t('csv.note')]);
+  const hname = meta.holidayName || ((n) => n);
   for (const d of result.days) {
-    const jenis = d.type === 'weekend' ? 'Hujung Minggu' : d.type === 'holiday' ? 'Cuti Umum' : 'Hari Bekerja';
-    const status = d.type === 'work' ? DAY_STATE_LABEL[d.state] : d.type === 'weekend' ? 'Hujung Minggu' : 'Cuti Umum';
-    rows.push([d.date, DAYS_MS ? DAYS_MS[d.weekday] : d.weekday, jenis, (d.holidayNames || []).join(' / '), status, d.manual ? 'Ya' : 'Tidak', d.note]);
+    const type = d.type === 'weekend' ? t('csv.weekend') : d.type === 'holiday' ? t('csv.holiday') : t('csv.workday');
+    const status = d.type === 'work' ? dayStateLabel(d.state) : d.type === 'weekend' ? t('csv.weekend') : t('csv.holiday');
+    rows.push([d.date, day(d.weekday), type, (d.holidayNames || []).map(hname).join(' / '), status, d.manual ? t('csv.yes') : t('csv.no'), d.note]);
   }
   return rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
 }

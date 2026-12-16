@@ -1,4 +1,5 @@
 // Small UI toolkit: icons, escaping, modal dialogs, toast, file download.
+import { t } from './i18n.js';
 
 const P = (d) => `<path d="${d}"/>`;
 const svg = (inner, extra = '') =>
@@ -18,6 +19,10 @@ export const ICONS = {
   edit: svg(P('M4 20h4L19 9l-4-4L4 16v4z') + P('M13.5 6.5l4 4')),
   trash: svg(P('M4 7h16') + P('M9 7V4h6v3') + P('M6 7l1 13h10l1-13')),
   plus: svg(P('M12 5v14') + P('M5 12h14')),
+  clipboard: svg('<rect x="5" y="4" width="14" height="17" rx="2.5"/>' + P('M9 4.5V3h6v1.5') + P('M8.5 11l1.6 1.6 3-3') + P('M8.5 16.5h7')),
+  search: svg('<circle cx="11" cy="11" r="6.5"/>' + P('M16 16l4.5 4.5')),
+  sort: svg(P('M7 4v16') + P('M3.5 16.5L7 20l3.5-3.5') + P('M13 7h8') + P('M13 12h6') + P('M13 17h4')),
+  broom: svg(P('M14 4l6 6') + P('M17 7l-7.5 7.5') + P('M9.5 14.5L4 20h7l3-3')),
   undo: svg(P('M9 14L4 9l5-5') + P('M4 9h10a6 6 0 0 1 0 12h-3')),
   left: svg(P('M15 5l-7 7 7 7'), 'stroke-width="3"'),
   right: svg(P('M9 5l7 7-7 7'), 'stroke-width="3"'),
@@ -65,7 +70,7 @@ export function openModal({ title, tone = '', html, onMount }) {
   if (dlg.open) dlg.close();
   dlg.innerHTML = `
     <div class="modal-head ${tone}"><h3>${title}</h3>
-      <button type="button" class="icon-btn" data-close aria-label="Tutup">${ICONS.x}</button></div>
+      <button type="button" class="icon-btn" data-close aria-label="${t('common.close')}">${ICONS.x}</button></div>
     ${html}`;
   return new Promise((resolve) => {
     let result;
@@ -81,15 +86,15 @@ export function openModal({ title, tone = '', html, onMount }) {
 }
 
 /** Styled replacement for window.confirm(). Resolves true/false. */
-export function confirmDialog({ title, message, confirmText = 'Ya', danger = false, requireText = '' }) {
+export function confirmDialog({ title, message, confirmText = t('common.yes'), danger = false, requireText = '' }) {
   return openModal({
     title,
     tone: danger ? 'red' : '',
     html: `<div class="modal-body"><p style="margin:0 0 12px;font-weight:700;line-height:1.5">${message}</p>
-      ${requireText ? `<div class="field"><label for="confirm-text">Taip <b>${esc(requireText)}</b> untuk sahkan</label><input id="confirm-text" class="input" autocomplete="off"></div>` : ''}
+      ${requireText ? `<div class="field"><label for="confirm-text">${t('common.typeToConfirm', { text: esc(requireText) })}</label><input id="confirm-text" class="input" autocomplete="off"></div>` : ''}
       </div>
       <div class="modal-foot">
-        <button type="button" class="btn btn-sm" data-close>Batal</button>
+        <button type="button" class="btn btn-sm" data-close>${t('common.cancel')}</button>
         <button type="button" class="btn btn-sm ${danger ? 'btn-red' : 'btn-yellow'}" data-ok ${requireText ? 'disabled' : ''}>${confirmText}</button>
       </div>`,
     onMount(dlg, close) {

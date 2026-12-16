@@ -12,13 +12,18 @@
 //    on top and hands the merged state to the app. A Realtime subscription on
 //    the user's `sync_cursor` row (plus focus/online/interval checks) triggers
 //    pulls, so changes from other devices appear automatically.
+//  * Newer tables/columns (todos, user_settings.language) are optional: if the
+//    database has not been updated yet, those changes stay queued on this
+//    device (nothing is lost) and are uploaded once the SQL update is run.
 import { defaultState, sanitize } from './store.js';
+import { t } from './i18n.js';
 
 const SINGLE = ['profiles', 'internships', 'user_settings'];
 const KEYED = {
   daily_entries: { pk: 'day', conflict: 'user_id,day' },
   custom_holidays: { pk: 'id', conflict: 'user_id,id' },
   disabled_holidays: { pk: 'holiday_key', conflict: 'user_id,holiday_key' },
+  todos: { pk: 'id', conflict: 'user_id,id' },
 };
 export const SYNC_TABLES = [...SINGLE, ...Object.keys(KEYED)];
 
@@ -27,15 +32,32 @@ export const SYNC_TABLES = [...SINGLE, ...Object.keys(KEYED)];
 /* ------------------------------------------------------------------ */
 
 const sortNums = (a) => [...new Set(a.map(Number))].sort((x, y) => x - y);
+const isoTs = (v) => {
+  if (!v) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+};
+const LANGS = ['ms', 'en'];
 
 // Row builders: one place that defines the exact column shape of each table.
 const ROW = {
   profiles: (r) => ({ student_name: String(r.student_name ?? '').slice(0, 60), company_name: String(r.company_name ?? '').slice(0, 100) }),
   internships: (r) => ({ start_date: r.start_date || null, end_date: r.end_date || null }),
-  user_settings: (r) => ({ state_code: r.state_code || 'JHR', weekend_days: sortNums(r.weekend_days || [6, 0]), count_today: !!r.count_today }),
+  user_settings: (r) => ({ state_code: r.state_code || 'JHR', weekend_days: sortNums(r.weekend_days || [6, 0]), count_today: !!r.count_today, language: LANGS.includes(r.language) ? r.language : null }),
   daily_entries: (r) => ({ day: r.day, status: r.status || null, note: String(r.note || '').slice(0, 1000) }),
   custom_holidays: (r) => ({ id: String(r.id), holiday_date: r.holiday_date, name: String(r.name || 'Cuti').slice(0, 100) }),
   disabled_holidays: (r) => ({ holiday_key: String(r.holiday_key) }),
+  todos: (r) => ({
+    id: String(r.id),
+    title: String(r.title || '').slice(0, 200),
+    description: String(r.description || '').slice(0, 2000),
+    due_date: r.due_date || null,
+    priority: r.priority || 'medium',
+    category: r.category || 'other',
+    is_completed: !!r.is_completed,
+    completed_at: r.is_completed ? isoTs(r.completed_at) : null,
+    created_at: isoTs(r.created_at) || new Date(0).toISOString(),
+  }),
 };
 
 /** App state -> { profiles: row, ..., daily_entries: { day: row } ... } */
@@ -44,16 +66,23 @@ export function stateToRows(state) {
   const rows = {
     profiles: ROW.profiles({ student_name: s.studentName, company_name: s.company }),
     internships: ROW.internships({ start_date: s.startDate, end_date: s.endDate }),
-    user_settings: ROW.user_settings({ state_code: s.state, weekend_days: s.weekendDays, count_today: s.countToday }),
+    user_settings: ROW.user_settings({ state_code: s.state, weekend_days: s.weekendDays, count_today: s.countToday, language: s.language }),
     daily_entries: {},
     custom_holidays: {},
     disabled_holidays: {},
+    todos: {},
   };
   for (const [day, r] of Object.entries(state.days || {})) {
     if (r && (r.status || r.note)) rows.daily_entries[day] = ROW.daily_entries({ day, status: r.status, note: r.note });
   }
   for (const c of state.holidays.custom || []) rows.custom_holidays[c.id] = ROW.custom_holidays({ id: c.id, holiday_date: c.date, name: c.name });
   for (const k of state.holidays.disabled || []) rows.disabled_holidays[k] = ROW.disabled_holidays({ holiday_key: k });
+  for (const td of state.todos || []) {
+    rows.todos[td.id] = ROW.todos({
+      id: td.id, title: td.title, description: td.description, due_date: td.due, priority: td.priority, category: td.category,
+      is_completed: td.done, completed_at: td.completedAt, created_at: td.createdAt,
+    });
+  }
   return rows;
 }
 
@@ -69,7 +98,7 @@ export function normalizeFetched(raw) {
 }
 
 export function isCloudEmpty(rows) {
-  return !rows || (SINGLE.every((t) => !rows[t]) && Object.keys(KEYED).every((t) => !Object.keys(rows[t]).length));
+  return !rows || (SINGLE.every((t) => !rows[t]) && Object.keys(KEYED).every((t) => !Object.keys(rows[t] || {}).length));
 }
 
 /** Rows -> app state (anything missing falls back to the defaults). */
@@ -82,6 +111,7 @@ export function rowsToState(rows) {
     s.state = rows.user_settings.state_code;
     s.weekendDays = [...rows.user_settings.weekend_days];
     s.countToday = rows.user_settings.count_today;
+    s.language = rows.user_settings.language || '';
   }
   for (const r of Object.values(rows.daily_entries)) {
     const rec = {};
@@ -93,6 +123,12 @@ export function rowsToState(rows) {
     .sort((a, b) => (a.holiday_date < b.holiday_date ? -1 : a.holiday_date > b.holiday_date ? 1 : 0))
     .map((r) => ({ id: r.id, date: r.holiday_date, name: r.name }));
   st.holidays.disabled = Object.keys(rows.disabled_holidays).sort();
+  st.todos = Object.values(rows.todos || {})
+    .sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id < b.id ? -1 : 1))
+    .map((r) => ({
+      id: r.id, title: r.title, description: r.description, due: r.due_date || '', priority: r.priority, category: r.category,
+      done: r.is_completed, completedAt: r.completed_at || '', createdAt: r.created_at,
+    }));
   return sanitize(st);
 }
 
@@ -116,6 +152,7 @@ export function diffRows(prev, cur) {
 export function applyOps(rows, ops) {
   const out = JSON.parse(JSON.stringify(rows));
   for (const t of SINGLE) if (!out[t]) out[t] = ROW[t]({});
+  for (const t of Object.keys(KEYED)) if (!out[t]) out[t] = {};
   for (const op of ops) {
     if (SINGLE.includes(op.table)) out[op.table] = op.row;
     else if (op.type === 'upsert') out[op.table][op.id] = op.row;
@@ -138,6 +175,11 @@ export function isNetworkError(err) {
   const msg = String(err.message || err.details || err);
   return err.name === 'TypeError' || err.name === 'AuthRetryableFetchError' || /fetch|network|load failed|timeout|ECONN|offline/i.test(msg) || err.status === 0 || err.code === '' && !err.status;
 }
+
+/** The table does not exist yet (database not updated with the newer SQL file). */
+export const isMissingTable = (err) => !!err && (err.code === 'PGRST205' || err.code === '42P01' || /Could not find the table|relation .* does not exist/i.test(err.message || ''));
+/** A column does not exist yet (e.g. user_settings.language). */
+export const isMissingColumn = (err, col) => !!err && (err.code === 'PGRST204' || err.code === '42703') && new RegExp(`\\b${col}\\b`).test(err.message || '');
 
 const isAuthError = (err) => err && (err.status === 401 || err.code === 'PGRST301' || err.code === 'PGRST303' || /JWT/i.test(err.message || ''));
 
@@ -162,6 +204,8 @@ export class SyncEngine {
     this.retryMs = 2000;
     this.timers = {};
     this.stopped = false;
+    // Optional features: false while the database has not been updated yet.
+    this.caps = { todos: true, language: true };
     this.loadQueue();
     this._online = () => { this.retryMs = 2000; this.flush().then(() => this.schedulePull(100)); };
     this._offline = () => this.setStatus('offline');
@@ -186,25 +230,72 @@ export class SyncEngine {
   pendingCount() { return this.queue.size; }
   pendingOps() { return [...this.queue.values()]; }
 
+  /** Ops that cannot be sent until the database is updated. */
+  isBlocked(op) {
+    return op.table === 'todos' && !this.caps.todos;
+  }
+  needsDbUpdate() { return !this.caps.todos || !this.caps.language; }
+
   setStatus(status, error = '') {
+    // Everything that could be sent was sent, but some changes wait for a database update.
+    if (status === 'synced' && this.queue.size && this.pendingOps().every((op) => this.isBlocked(op))) {
+      status = 'error';
+      error = t('sync.dbUpdate');
+    }
     this.status = status;
     this.error = error;
     if (status === 'synced') this.lastSyncedAt = new Date();
-    this.onStatus?.({ status, error, pending: this.queue.size, lastSyncedAt: this.lastSyncedAt, realtime: this.realtimeOk });
+    this.emit();
+  }
+  emit() {
+    this.onStatus?.({ status: this.status, error: this.error, pending: this.queue.size, lastSyncedAt: this.lastSyncedAt, realtime: this.realtimeOk, dbUpdate: this.needsDbUpdate() });
   }
 
   /* ---- download ---- */
   async fetchRows() {
     const c = this.client;
     const q = (t, order) => c.from(t).select('*').eq('user_id', this.userId).order(order);
-    const res = await Promise.all([
-      q('profiles', 'user_id'), q('internships', 'user_id'), q('user_settings', 'user_id'),
-      q('daily_entries', 'day'), q('custom_holidays', 'holiday_date'), q('disabled_holidays', 'holiday_key'),
+    const [res, todosRes] = await Promise.all([
+      Promise.all([
+        q('profiles', 'user_id'), q('internships', 'user_id'), q('user_settings', 'user_id'),
+        q('daily_entries', 'day'), q('custom_holidays', 'holiday_date'), q('disabled_holidays', 'holiday_key'),
+      ]),
+      q('todos', 'created_at'),
     ]);
     const err = res.find((r) => r.error)?.error;
     if (err) throw err;
     const [profiles, internships, user_settings, daily_entries, custom_holidays, disabled_holidays] = res.map((r) => r.data);
-    return normalizeFetched({ profiles, internships, user_settings, daily_entries, custom_holidays, disabled_holidays });
+    let todos = [];
+    const hadTodos = this.caps.todos;
+    if (todosRes.error) {
+      if (!isMissingTable(todosRes.error)) throw todosRes.error;
+      this.caps.todos = false; // keep local tasks queued until the table exists
+    } else {
+      this.caps.todos = true;
+      todos = todosRes.data;
+    }
+    if (user_settings && user_settings[0]) this.caps.language = 'language' in user_settings[0];
+    if (!hadTodos && this.caps.todos && this.queue.size) setTimeout(() => this.flush(), 0); // database was updated: upload waiting tasks
+    if (hadTodos !== this.caps.todos) this.emit();
+    return normalizeFetched({ profiles, internships, user_settings, daily_entries, custom_holidays, disabled_holidays, todos });
+  }
+
+  /**
+   * A language chosen on this device but not (yet) stored in the account
+   * (new column, or the database was not updated) is kept instead of being
+   * reset by a download, and queued so the account gets it.
+   */
+  keepLanguage(rows) {
+    const mine = this.baseline?.user_settings?.language;
+    if (!mine || !rows.user_settings || rows.user_settings.language) return rows;
+    rows.user_settings = { ...rows.user_settings, language: mine };
+    if (this.caps.language && !this.queue.has('user_settings')) {
+      this.queue.set('user_settings', { key: 'user_settings', table: 'user_settings', type: 'upsert', row: rows.user_settings, seq: ++this.version });
+      this.saveQueue();
+      clearTimeout(this.timers.flush);
+      this.timers.flush = setTimeout(() => this.flush(), 400);
+    }
+    return rows;
   }
 
   /** Set what we believe the cloud holds (null = empty account). */
@@ -220,10 +311,10 @@ export class SyncEngine {
       const rows = await this.fetchRows();
       if (this.stopped) return;
       if (v !== this.version || this.flushing) { this.schedulePull(500); return; } // local edits raced the download
-      const merged = this.merged(rows);
+      const merged = this.merged(this.keepLanguage(rows));
       this.baseline = merged;
       this.onRemoteState?.(rowsToState(merged));
-      if (!this.queue.size) this.setStatus('synced');
+      if (!this.queue.size || this.pendingOps().every((op) => this.isBlocked(op))) this.setStatus('synced');
     } catch (e) {
       this.handleError(e, 'pull');
     }
@@ -253,11 +344,11 @@ export class SyncEngine {
   async flush() {
     if (this.stopped) return;
     if (this.flushing) { this.flushAgain = true; return; }
-    if (!this.queue.size) { this.setStatus('synced'); return; }
+    const batch = this.pendingOps().filter((op) => !this.isBlocked(op));
+    if (!batch.length) { this.setStatus('synced'); return; }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) { this.setStatus('offline'); return; }
     this.flushing = true;
     this.setStatus('syncing');
-    const batch = this.pendingOps();
     let failed = false;
     try {
       const groups = new Map();
@@ -273,12 +364,27 @@ export class SyncEngine {
         let res;
         if (type === 'upsert') {
           const conflict = KEYED[table]?.conflict || 'user_id';
-          res = await this.client.from(table).upsert(ops.map((o) => ({ ...o.row, user_id: this.userId })), { onConflict: conflict });
+          const body = ops.map((o) => {
+            const row = { ...o.row, user_id: this.userId };
+            if (table === 'user_settings' && !this.caps.language) delete row.language;
+            return row;
+          });
+          res = await this.client.from(table).upsert(body, { onConflict: conflict });
+          if (res.error && table === 'user_settings' && this.caps.language && isMissingColumn(res.error, 'language')) {
+            // Database not updated yet: save the other settings now, the language stays on this device.
+            this.caps.language = false;
+            body.forEach((r) => delete r.language);
+            res = await this.client.from(table).upsert(body, { onConflict: conflict });
+          }
         } else {
           res = await this.client.from(table).delete().eq('user_id', this.userId).in(KEYED[table].pk, ops.map((o) => o.id));
         }
         if (res.error) {
           if (isNetworkError(res.error) || isAuthError(res.error)) throw res.error;
+          if (table === 'todos' && isMissingTable(res.error)) {
+            this.caps.todos = false; // keep them queued; uploaded after the database update
+            continue;
+          }
           // Data rejected by the database (validation / policy): drop it so it cannot block the queue.
           console.error('Sync rejected', table, res.error);
           this.dropOps(ops);
@@ -290,7 +396,7 @@ export class SyncEngine {
         this.version++;
       }
       this.retryMs = 2000;
-      if (!failed) this.setStatus(this.queue.size ? 'syncing' : 'synced');
+      if (!failed) this.setStatus(this.pendingOps().some((op) => !this.isBlocked(op)) ? 'syncing' : 'synced');
     } catch (e) {
       this.handleError(e, 'flush');
     } finally {
@@ -312,7 +418,7 @@ export class SyncEngine {
     if (this.stopped) return;
     if (isAuthError(e)) {
       const { error } = await this.client.auth.refreshSession();
-      if (error) { this.setStatus('error', 'Sesi tamat. Sila log masuk semula.'); return; }
+      if (error) { this.setStatus('error', t('sync.sessionEnded')); return; }
       this.retry(where, 500);
       return;
     }
@@ -340,7 +446,7 @@ export class SyncEngine {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'sync_cursor', filter: `user_id=eq.${this.userId}` }, () => this.schedulePull(700))
       .subscribe((st) => {
         this.realtimeOk = st === 'SUBSCRIBED';
-        this.onStatus?.({ status: this.status, error: this.error, pending: this.queue.size, lastSyncedAt: this.lastSyncedAt, realtime: this.realtimeOk });
+        this.emit();
       });
     // Fallback when Realtime is unavailable (or a network drops events): check every 60 s.
     this.timers.poll = setInterval(() => { if (!document.hidden) this.schedulePull(0); }, 60000);

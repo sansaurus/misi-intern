@@ -18,12 +18,14 @@ export function defaultState() {
       countToday: false,
       studentName: DEFAULT_STUDENT,
       company: DEFAULT_COMPANY,
+      language: '', // '' = not chosen yet (device preference / Bahasa Melayu is used)
     },
     holidays: {
       custom: [], // [{ id, date, name }]
       disabled: [], // built-in keys "date|name" the user removed
     },
     days: {}, // date -> { status?: 'done'|'undone'|'leave', note?: string }
+    todos: [], // [{ id, title, description, due, priority, category, done, completedAt, createdAt }]
     ui: { tab: 'dashboard' },
   };
 }
@@ -60,7 +62,46 @@ export function sanitize(raw) {
   if (!Array.isArray(st.holidays.custom)) st.holidays.custom = [];
   if (!Array.isArray(st.holidays.disabled)) st.holidays.disabled = [];
   if (!st.days || typeof st.days !== 'object' || Array.isArray(st.days)) st.days = {};
+  st.settings.language = st.settings.language === 'en' || st.settings.language === 'ms' ? st.settings.language : '';
+  st.todos = Array.isArray(st.todos) ? st.todos.map(sanitizeTodo).filter(Boolean) : [];
   return st;
+}
+
+export const PRIORITIES = ['low', 'medium', 'high'];
+export const CATEGORIES = ['work', 'personal', 'assignment', 'meeting', 'other'];
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const isTime = (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v));
+// Real calendar date only (2026-02-31 is rejected).
+const isDate = (v) => typeof v === 'string' && ISO_DATE.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v + 'T00:00:00Z').toISOString().slice(0, 10) === v;
+
+/** One to-do task in a known-good shape (or null when unusable). */
+export function sanitizeTodo(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const title = String(raw.title ?? '').trim().slice(0, 200);
+  if (!title || !raw.id) return null;
+  return {
+    id: String(raw.id).slice(0, 40),
+    title,
+    description: String(raw.description ?? '').slice(0, 2000),
+    due: isDate(raw.due) ? raw.due : '',
+    priority: PRIORITIES.includes(raw.priority) ? raw.priority : 'medium',
+    category: CATEGORIES.includes(raw.category) ? raw.category : 'other',
+    done: !!raw.done,
+    completedAt: raw.done && isTime(raw.completedAt) ? new Date(raw.completedAt).toISOString() : '',
+    createdAt: isTime(raw.createdAt) ? new Date(raw.createdAt).toISOString() : new Date(0).toISOString(),
+  };
+}
+
+/** Random UUID v4 for new tasks. */
+export function newId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  const b = new Uint8Array(16);
+  if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(b);
+  else for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
 export function load(storage = globalThis.localStorage, key = STORAGE_KEY) {
@@ -86,18 +127,20 @@ export function save(state, storage = globalThis.localStorage, key = STORAGE_KEY
 /** True when the user has entered anything worth keeping (used by the cloud migration). */
 export function hasUserData(state) {
   const s = state.settings;
-  return !!(s.startDate || s.endDate || Object.keys(state.days).length || state.holidays.custom.length || state.holidays.disabled.length
+  return !!(s.startDate || s.endDate || Object.keys(state.days).length || state.holidays.custom.length || state.holidays.disabled.length || (state.todos || []).length
     || (s.studentName && s.studentName !== DEFAULT_STUDENT) || (s.company && s.company.toLowerCase() !== DEFAULT_COMPANY.toLowerCase()));
 }
 
-/** Clear daily ticks/notes only; dates, names, holidays and preferences stay. */
+/** Clear daily ticks/notes only; dates, names, holidays, tasks and preferences stay. */
 export function resetProgress(state) {
   return { ...state, days: {} };
 }
 
-/** Wipe everything, including the internship dates and the student/company names. */
-export function resetAll() {
-  return defaultState();
+/** Wipe everything (dates, names, tasks...). The interface language is kept. */
+export function resetAll(state) {
+  const fresh = defaultState();
+  if (state?.settings?.language) fresh.settings.language = state.settings.language;
+  return fresh;
 }
 
 export function uid() {

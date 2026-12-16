@@ -114,7 +114,7 @@ await step('auth screen + validation + friendly errors', async () => {
 await step('1. new user registration -> fresh tracker with default names', async () => {
   await register(A.page, U1);
   await A.page.waitForSelector('#setup-form', { timeout: 15000 });
-  assert.equal(await A.page.textContent('#hero-title'), "Kasukabe's Internship Mission!");
+  assert.equal(await A.page.textContent('#hero-title'), "Misi Intern Kasukabe!");
   assert.equal(await A.page.textContent('#hero-company'), 'Tadika Futaba');
   await synced(A.page);
   const c = await api(U1);
@@ -145,7 +145,7 @@ await step('register form: name + organisation required, used for the banner and
   assert.equal(await N.page.inputValue('#auth-state'), 'KDH', 'state kept across tabs');
   await register(N.page, `nama-${stamp}@example.com`, PW, { student: 'Siti Aminah', company: 'XYZ Engineering Sdn. Bhd.' });
   await N.page.waitForSelector('#setup-form', { timeout: 15000 });
-  assert.equal(await N.page.textContent('#hero-title'), "Siti Aminah's Internship Mission!");
+  assert.equal(await N.page.textContent('#hero-title'), "Misi Intern Siti Aminah!");
   assert.equal(await N.page.textContent('#hero-company'), 'XYZ Engineering Sdn. Bhd.');
   await synced(N.page);
   const c = await api(`nama-${stamp}@example.com`);
@@ -158,7 +158,7 @@ await step('register form: name + organisation required, used for the banner and
   await N.page.fill('#student-input', 'Siti');
   await N.page.waitForTimeout(500); await synced(N.page);
   await N.page.reload(); await N.page.waitForSelector('#hero-title');
-  assert.equal(await N.page.textContent('#hero-title'), "Siti's Internship Mission!");
+  assert.equal(await N.page.textContent('#hero-title'), "Misi Intern Siti!");
   await N.context.close();
 });
 
@@ -226,7 +226,7 @@ await step('3-6. edit student + company name: banner updates instantly, saved to
   assert.equal(await A.page.inputValue('#student-input'), 'Kasukabe');
   assert.equal(await A.page.inputValue('#company-input'), 'Tadika Futaba');
   await A.page.fill('#student-input', 'Ahmad');
-  assert.equal(await A.page.textContent('#hero-title'), "Ahmad's Internship Mission!", 'immediate update');
+  assert.equal(await A.page.textContent('#hero-title'), "Misi Intern Ahmad!", 'immediate update');
   assert.equal(await A.page.evaluate(() => getComputedStyle(document.querySelector('#hero-title')).textTransform), 'uppercase');
   await A.page.fill('#company-input', 'ABC Technology Sdn. Bhd.');
   assert.equal(await A.page.textContent('#hero-company'), 'ABC Technology Sdn. Bhd.');
@@ -238,7 +238,7 @@ await step('3-6. edit student + company name: banner updates instantly, saved to
   await A.page.reload();
   await A.page.waitForSelector('#student-input');
   assert.equal(await A.page.inputValue('#student-input'), 'Ahmad');
-  assert.equal(await A.page.textContent('#hero-title'), "Ahmad's Internship Mission!");
+  assert.equal(await A.page.textContent('#hero-title'), "Misi Intern Ahmad!");
 });
 
 await step('11-12. calculations, checklist and calendar work on cloud data', async () => {
@@ -267,7 +267,7 @@ await step('9. second device logs in and restores everything', async () => {
   await B.page.waitForSelector('[data-form="login"]');
   await login(B.page, U1);
   await B.page.waitForSelector('#card-baki-hari', { timeout: 15000 });
-  assert.equal(await B.page.textContent('#hero-title'), "Ahmad's Internship Mission!");
+  assert.equal(await B.page.textContent('#hero-title'), "Misi Intern Ahmad!");
   assert.equal(await B.page.textContent('#hero-company'), 'ABC Technology Sdn. Bhd.');
   assert.equal(await num(B.page, 'completed'), 10);
   assert.match(await B.page.textContent('#card-hari-selesai'), /Cuti Rehat \/ MC: 1 hari/);
@@ -301,6 +301,63 @@ await step('offline edits are queued and uploaded when back online', async () =>
   await B.page.click('[data-tab="checklist"]');
   await B.page.waitForSelector('[data-open-day="2026-12-03"] .d-note', { timeout: 20000 });
   assert.equal(await B.page.textContent('[data-open-day="2026-12-03"] .d-note'), 'Ditulis tanpa internet');
+});
+
+await step('to-do list syncs between devices (add, complete, delete) and is stored per user', async () => {
+  await A.page.click('[data-tab="tugasan"]');
+  await A.page.waitForSelector('.todo-empty');
+  const add = async (p, title, due, priority) => {
+    await p.click('.todo-add-btn');
+    await p.fill('#td-title', title);
+    if (due) await p.fill('#td-due', due);
+    await p.selectOption('#td-priority', priority);
+    await p.click('[data-todo-form] button[type=submit]');
+    await p.waitForSelector('#modal', { state: 'hidden' });
+  };
+  await add(A.page, 'Hantar laporan', '2026-12-18', 'high');
+  await add(A.page, 'Tugasan tanpa tarikh', '', 'low');
+  await synced(A.page);
+  const c = await api(U1);
+  const rows = (await c.from('todos').select('title,due_date,priority,is_completed').order('title')).data;
+  assert.deepEqual(rows, [
+    { title: 'Hantar laporan', due_date: '2026-12-18', priority: 'high', is_completed: false },
+    { title: 'Tugasan tanpa tarikh', due_date: null, priority: 'low', is_completed: false },
+  ]);
+  // laptop gets them live, completes one, deletes the other
+  await B.page.click('[data-tab="tugasan"]');
+  await B.page.waitForFunction(() => document.querySelectorAll('.todo-card').length === 2, null, { timeout: 15000 });
+  const id = await B.page.$eval('.todo-card:has-text("Hantar laporan")', (e) => e.dataset.todoId);
+  await B.page.click(`[data-todo-toggle="${id}"]`);
+  const id2 = await B.page.$eval('.todo-card:has-text("tanpa tarikh")', (e) => e.dataset.todoId);
+  await B.page.click(`[data-todo-del="${id2}"]`);
+  await B.page.click('#modal [data-ok]');
+  await synced(B.page);
+  await A.page.waitForFunction(() => document.querySelectorAll('.todo-card').length === 1 && document.querySelector('.todo-card.is-done'), null, { timeout: 15000 });
+  assert.equal(await num(A.page, 'todoDone'), 1);
+  const after = (await c.from('todos').select('title,is_completed,completed_at')).data;
+  assert.equal(after.length, 1);
+  assert.equal(after[0].is_completed, true);
+  assert.ok(after[0].completed_at);
+});
+
+await step('language syncs between devices and never touches the data', async () => {
+  await B.page.click('.lang-toggle [data-lang="en"]');
+  assert.equal(await B.page.getAttribute('html', 'lang'), 'en');
+  await synced(B.page);
+  const c = await api(U1);
+  assert.equal((await c.from('user_settings').select('language').single()).data.language, 'en');
+  await A.page.waitForFunction(() => document.documentElement.lang === 'en', null, { timeout: 15000 });
+  assert.match(await A.page.textContent('.todo-hero h2'), /My To-Do List/);
+  assert.equal(await A.page.textContent('#hero-company'), 'XYZ Robotics', 'user text unchanged');
+  assert.equal(await A.page.$$eval('.todo-title', (e) => e.map((x) => x.textContent).join()), 'Hantar laporan', 'task title unchanged');
+  await A.page.click('[data-tab="dashboard"]');
+  assert.equal(await num(A.page, 'completed'), 11, 'calculations unchanged');
+  // back to Bahasa Melayu from the phone's Settings
+  await A.page.click('[data-tab="tetapan"]');
+  await A.page.click('#language-card [data-lang="ms"]');
+  await synced(A.page);
+  await B.page.waitForFunction(() => document.documentElement.lang === 'ms', null, { timeout: 15000 });
+  assert.equal((await c.from('user_settings').select('language').single()).data.language, 'ms');
 });
 
 await step('13. CSV export still works when signed in', async () => {
@@ -337,17 +394,38 @@ await step('2. logout clears this device; login again restores', async () => {
   await A.page.waitForSelector('[data-form="login"]');
 });
 
+await step('language + tasks come back after logout / login (account setting wins over the device)', async () => {
+  // account language -> English (from the laptop); this phone's login page is in BM
+  await B.page.click('.lang-toggle [data-lang="en"]');
+  await synced(B.page);
+  assert.equal(await A.page.getAttribute('html', 'lang'), 'ms');
+  await login(A.page, U1);
+  await A.page.waitForSelector('#card-baki-hari', { timeout: 15000 });
+  assert.equal(await A.page.getAttribute('html', 'lang'), 'en');
+  await A.page.click('[data-tab="tugasan"]');
+  assert.equal(await A.page.$$eval('.todo-title', (e) => e.map((x) => x.textContent).join()), 'Hantar laporan');
+  await A.page.click('.lang-toggle [data-lang="ms"]');
+  await synced(A.page);
+  await A.page.click('[data-tab="tetapan"]');
+  await A.page.click('[data-action="logout"]');
+  await A.page.waitForSelector('[data-form="login"]');
+});
+
 await step('7-8. second account is completely separate', async () => {
   await register(A.page, U2);
   await A.page.waitForSelector('#setup-form', { timeout: 15000 });
-  assert.equal(await A.page.textContent('#hero-title'), "Kasukabe's Internship Mission!", 'no data from the other account');
+  assert.equal(await A.page.textContent('#hero-title'), "Misi Intern Kasukabe!", 'no data from the other account');
   await synced(A.page);
   const c2 = await api(U2);
   const c1 = await api(U1);
   const uid1 = (await c1.auth.getUser()).data.user.id;
-  for (const t of ['profiles', 'internships', 'user_settings', 'daily_entries', 'custom_holidays', 'disabled_holidays']) {
+  for (const t of ['profiles', 'internships', 'user_settings', 'daily_entries', 'custom_holidays', 'disabled_holidays', 'todos']) {
     assert.deepEqual((await c2.from(t).select('*').eq('user_id', uid1)).data, [], `${t} leaked to other user`);
   }
+  // the new account sees an empty to-do list, not Ahmad's tasks
+  await A.page.click('[data-tab="tugasan"]');
+  await A.page.waitForSelector('.todo-empty');
+  assert.equal((await c1.from('todos').select('id')).data.length, 1, 'user 1 tasks intact');
   const del = await c2.from('profiles').delete().eq('user_id', uid1).select();
   assert.deepEqual(del.data, []);
   assert.equal((await c1.from('profiles').select('student_name').single()).data.student_name, 'Ahmad', 'user 1 data intact');
@@ -381,7 +459,7 @@ await step('10. existing localStorage (v1) data migrates into a new account', as
   assert.match(await L.page.textContent('.modal'), /Nurul/);
   await L.page.click('.modal [data-pick="migrate"]');
   await L.page.waitForSelector('#card-baki-hari');
-  assert.equal(await L.page.textContent('#hero-title'), "Nurul's Internship Mission!");
+  assert.equal(await L.page.textContent('#hero-title'), "Misi Intern Nurul!");
   assert.match(await L.page.textContent('#hero-meta'), /Kedah/);
   await synced(L.page);
   const c = await api(U3);
@@ -415,7 +493,7 @@ await step('10. migration never overwrites existing cloud data without confirmat
   assert.ok(await L.page.isDisabled('.modal [data-ok]'));
   await L.page.click('.modal .modal-foot [data-close]');
   await L.page.waitForSelector('#card-baki-hari', { timeout: 15000 });
-  assert.equal(await L.page.textContent('#hero-title'), "Ahmad's Internship Mission!", 'cloud data kept');
+  assert.equal(await L.page.textContent('#hero-title'), "Misi Intern Ahmad!", 'cloud data kept');
   await L.page.waitForTimeout(1500);
   const c = await api(U1);
   assert.equal((await c.from('internships').select('start_date').single()).data.start_date, '2026-11-30', 'cloud untouched');
@@ -438,7 +516,7 @@ await step('10. "replace cloud data" works only after typing GANTI, and removes 
   await L.page.fill('#confirm-text', 'GANTI');
   await L.page.click('.modal [data-ok]');
   await L.page.waitForSelector('#card-baki-hari', { timeout: 15000 });
-  assert.equal(await L.page.textContent('#hero-title'), "Nurul Baru's Internship Mission!");
+  assert.equal(await L.page.textContent('#hero-title'), "Misi Intern Nurul Baru!");
   await synced(L.page);
   const c = await api(U3);
   assert.equal((await c.from('internships').select('start_date').single()).data.start_date, '2027-01-04');
@@ -476,6 +554,8 @@ await step('14. full reset (typed confirmation) resets names in the cloud too', 
   const c = await api(U1);
   assert.deepEqual((await c.from('profiles').select('student_name, company_name')).data, [{ student_name: 'Kasukabe', company_name: 'Tadika Futaba' }]);
   assert.deepEqual((await c.from('internships').select('start_date')).data, [{ start_date: null }]);
+  assert.deepEqual((await c.from('todos').select('id')).data, [], 'tasks wiped in the cloud');
+  assert.ok(['ms', 'en'].includes((await c.from('user_settings').select('language').single()).data.language), 'language kept');
 });
 
 await step('PWA: manifest, icons and service worker', async () => {

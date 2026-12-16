@@ -88,3 +88,142 @@ test('normalizeFetched matches stateToRows shape; empty detection', () => {
   const st = rowsToState(rows);
   assert.equal(diffRows(rows, stateToRows(st)).length, 0, 'fresh download produces no upload');
 });
+
+/* ---------- to-do list + language ---------- */
+import { SyncEngine, isMissingTable, isMissingColumn } from '../js/sync.js';
+
+function withTodos() {
+  const st = sample();
+  st.settings.language = 'en';
+  st.todos = [
+    { id: '11111111-1111-4111-8111-111111111111', title: 'Laporan', description: 'Baris 1\nBaris 2', due: '2026-12-18', priority: 'high', category: 'work', done: false, completedAt: '', createdAt: '2026-12-15T08:00:00.000Z' },
+    { id: '22222222-2222-4222-8222-222222222222', title: 'Beli kopi', description: '', due: '', priority: 'low', category: 'personal', done: true, completedAt: '2026-12-16T09:30:00.000Z', createdAt: '2026-12-16T08:00:00.000Z' },
+  ];
+  return st;
+}
+
+test('todos + language: state -> rows -> state round trip', () => {
+  const st = withTodos();
+  const rows = stateToRows(st);
+  assert.equal(rows.user_settings.language, 'en');
+  assert.deepEqual(rows.todos['22222222-2222-4222-8222-222222222222'], {
+    id: '22222222-2222-4222-8222-222222222222', title: 'Beli kopi', description: '', due_date: null, priority: 'low', category: 'personal',
+    is_completed: true, completed_at: '2026-12-16T09:30:00.000Z', created_at: '2026-12-16T08:00:00.000Z',
+  });
+  const back = rowsToState(rows);
+  assert.deepEqual(back.todos, st.todos);
+  assert.equal(back.settings.language, 'en');
+  assert.ok(sameData(st, back));
+  // database timestamps come back in another format: still the same data
+  const fetched = normalizeFetched({ user_settings: [{ state_code: 'KDH', weekend_days: [0, 6], count_today: true, language: null }], todos: [{ ...rows.todos['22222222-2222-4222-8222-222222222222'], created_at: '2026-12-16 08:00:00+00', completed_at: '2026-12-16T09:30:00+00:00', user_id: 'u', updated_at: 'x' }] });
+  assert.deepEqual(fetched.todos['22222222-2222-4222-8222-222222222222'], rows.todos['22222222-2222-4222-8222-222222222222']);
+  assert.equal(fetched.user_settings.language, null);
+  assert.equal(rowsToState(fetched).settings.language, '', 'never chosen in the account');
+  // a task change is one upsert; deleting a task is one delete
+  const st2 = withTodos();
+  st2.todos[0].done = true;
+  st2.todos[0].completedAt = '2026-12-16T10:00:00.000Z';
+  st2.todos.pop();
+  const ops = diffRows(rows, stateToRows(st2));
+  assert.deepEqual(ops.map((o) => `${o.type}:${o.key}`).sort(), ['delete:todos:22222222-2222-4222-8222-222222222222', 'upsert:todos:11111111-1111-4111-8111-111111111111']);
+  assert.ok(!isCloudEmpty({ ...normalizeFetched({}), todos: { a: {} } }), 'an account with only tasks is not empty');
+});
+
+test('missing-table / missing-column detection', () => {
+  assert.ok(isMissingTable({ code: 'PGRST205', message: "Could not find the table 'public.todos' in the schema cache" }));
+  assert.ok(isMissingTable({ code: '42P01', message: 'relation "public.todos" does not exist' }));
+  assert.ok(!isMissingTable({ code: '23514', message: 'violates check constraint' }));
+  assert.ok(isMissingColumn({ code: 'PGRST204', message: "Could not find the 'language' column of 'user_settings' in the schema cache" }, 'language'));
+  assert.ok(!isMissingColumn({ code: 'PGRST204', message: "Could not find the 'note' column" }, 'language'));
+});
+
+/** In-memory stand-in for the Supabase client; `opts` simulates a database without the new SQL. */
+function fakeClient(opts) {
+  const db = {};
+  const missingTable = { code: 'PGRST205', message: "Could not find the table 'public.todos' in the schema cache" };
+  const missingCol = { code: 'PGRST204', message: "Could not find the 'language' column of 'user_settings' in the schema cache" };
+  const from = (table) => {
+    const api = {
+      select: () => api,
+      eq: () => api,
+      order: async () => {
+        if (table === 'todos' && opts.noTodos) return { data: null, error: missingTable };
+        const rows = (db[table] || []).map((r) => ({ ...r }));
+        if (table === 'user_settings') rows.forEach((r) => { if (opts.noLanguage) delete r.language; else if (!('language' in r)) r.language = null; });
+        return { data: rows, error: null };
+      },
+      upsert: async (rows, { onConflict }) => {
+        if (table === 'todos' && opts.noTodos) return { error: missingTable };
+        if (table === 'user_settings' && opts.noLanguage && rows.some((r) => 'language' in r)) return { error: missingCol };
+        const keys = onConflict.split(',');
+        db[table] = db[table] || [];
+        for (const r of rows) {
+          const i = db[table].findIndex((x) => keys.every((k) => x[k] === r[k]));
+          if (i >= 0) db[table][i] = { ...db[table][i], ...r }; else db[table].push({ ...r });
+        }
+        return { error: null };
+      },
+      delete: () => {
+        const d = { eq: () => d, in: async (col, ids) => { db[table] = (db[table] || []).filter((x) => !ids.includes(x[col])); return { error: null }; } };
+        return d;
+      },
+    };
+    return api;
+  };
+  return { db, from, auth: { refreshSession: async () => ({ error: null }) } };
+}
+const memStorage = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('database not updated yet: tasks wait on the device, nothing is lost, then upload after the SQL is run', async () => {
+  const opts = { noTodos: true, noLanguage: true };
+  const client = fakeClient(opts);
+  const statuses = [];
+  let remote = null;
+  const storage = memStorage();
+  const eng = new SyncEngine({ client, userId: 'user-1', storage, onStatus: (s) => statuses.push(s), onRemoteState: (s) => { remote = s; } });
+  try {
+    const rows = await eng.fetchRows();
+    assert.equal(eng.caps.todos, false);
+    assert.deepEqual(rows.todos, {});
+    eng.setBaseline(null);
+    const st = withTodos();
+    eng.track(st);
+    await eng.flush();
+    // everything else is saved; the language is stripped; tasks stay queued
+    assert.equal(client.db.profiles.length, 1);
+    assert.equal(client.db.user_settings[0].state_code, 'KDH');
+    assert.ok(!('language' in client.db.user_settings[0]));
+    assert.equal(client.db.todos, undefined);
+    assert.equal(eng.caps.language, false);
+    assert.deepEqual(eng.pendingOps().map((o) => o.table).sort(), ['todos', 'todos']);
+    assert.equal(eng.status, 'error');
+    assert.equal(statuses.at(-1).dbUpdate, true);
+    assert.ok(JSON.parse(storage.getItem('internTracker.queue.user-1')).length === 2, 'queue is saved on the device');
+    // a download does not wipe the local tasks or flip the language back
+    await eng.pull();
+    assert.equal(remote.todos.length, 2);
+    assert.equal(remote.settings.language, 'en');
+    // the user runs the SQL file: the next check uploads everything
+    opts.noTodos = false;
+    opts.noLanguage = false;
+    await eng.pull();
+    await wait(700);
+    assert.equal(eng.caps.todos, true);
+    assert.equal(eng.caps.language, true);
+    assert.equal(client.db.todos.length, 2);
+    assert.equal(client.db.todos.find((r) => r.title === 'Beli kopi').is_completed, true);
+    assert.equal(client.db.user_settings[0].language, 'en');
+    assert.equal(eng.pendingCount(), 0);
+    assert.equal(eng.status, 'synced');
+    assert.equal(statuses.at(-1).dbUpdate, false);
+    // and another device now gets the same tasks + language
+    const other = new SyncEngine({ client, userId: 'user-1', storage: memStorage(), onStatus: () => {}, onRemoteState: () => {} });
+    const fresh = rowsToState(await other.fetchRows());
+    await other.stop();
+    assert.deepEqual(fresh.todos, st.todos);
+    assert.equal(fresh.settings.language, 'en');
+  } finally {
+    await eng.stop();
+  }
+});

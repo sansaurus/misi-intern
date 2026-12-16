@@ -2,6 +2,8 @@
 // Arithmetic is done on UTC midnights so daylight-saving and timezone offsets
 // can never shift a day; "today" is read from the user's LOCAL calendar.
 
+import { getLang } from './i18n.js';
+
 const DAY_MS = 86400000;
 const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -10,6 +12,17 @@ export const MONTHS_MS_LONG = ['Januari', 'Februari', 'Mac', 'April', 'Mei', 'Ju
 // Index = JS weekday (0 = Sunday).
 export const DAYS_MS = ['Ahad', 'Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu'];
 export const DAYS_MS_SHORT = ['Ahd', 'Isn', 'Sel', 'Rab', 'Kha', 'Jum', 'Sab'];
+export const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const MONTHS_EN_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export const DAYS_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export const DAYS_EN_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+// Names in the current interface language (m = 1-12, wd = JS weekday).
+const en = () => getLang() === 'en';
+export const monthShort = (m) => (en() ? MONTHS_EN : MONTHS_MS)[m - 1];
+export const monthLong = (m) => (en() ? MONTHS_EN_LONG : MONTHS_MS_LONG)[m - 1];
+export const dayName = (wd) => (en() ? DAYS_EN : DAYS_MS)[wd];
+export const dayShort = (wd) => (en() ? DAYS_EN_SHORT : DAYS_MS_SHORT)[wd];
 
 /** True when s is a real calendar date (rejects 2026-02-30, 2027-02-29, etc.). */
 export function isValidISO(s) {
@@ -88,17 +101,17 @@ export function startOfWeek(iso, weekStartsOn = 1) {
 export function formatShort(iso) {
   // "30 Nov 2026"
   const { y, m, d } = parts(iso);
-  return `${d} ${MONTHS_MS[m - 1]} ${y}`;
+  return `${d} ${monthShort(m)} ${y}`;
 }
 
 export function formatDayMonth(iso) {
   const { m, d } = parts(iso);
-  return `${d} ${MONTHS_MS[m - 1]}`;
+  return `${d} ${monthShort(m)}`;
 }
 
 export function formatLong(iso) {
   const { y, m, d } = parts(iso);
-  return `${DAYS_MS[weekday(iso)]}, ${d} ${MONTHS_MS_LONG[m - 1]} ${y}`;
+  return `${dayName(weekday(iso))}, ${d} ${monthLong(m)} ${y}`;
 }
 
 export function monthKey(iso) {
