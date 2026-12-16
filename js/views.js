@@ -67,10 +67,6 @@ export function heroView(ctx) {
         </div>
       </div>
     </div>
-    <div class="hero-actions">
-      <button type="button" class="btn btn-yellow" data-action="export-csv" ${hasDates ? '' : 'disabled'}>${ICONS.download} ${t('hero.exportCsv')}</button>
-      <button type="button" class="btn" data-action="reset">${ICONS.reset} Reset (${D.formatDayMonth(today)})</button>
-    </div>
   </div>`;
 }
 

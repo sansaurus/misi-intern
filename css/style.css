@@ -136,8 +136,6 @@ button { cursor: pointer; }
 .status-in_progress .status-dot { background: var(--turq); animation: pulse 1.6s infinite; }
 .status-completed .status-dot { background: var(--pink); }
 @keyframes pulse { 50% { transform: scale(1.35); } }
-.hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
-.hero-actions .btn { padding: 11px 14px; font-size: clamp(14px, 4vw, 17px); gap: 8px; }
 
 /* ---------- Buttons ---------- */
 .btn {
@@ -548,9 +546,7 @@ button.cell:hover { transform: scale(1.06); z-index: 2; }
 
 @media (max-width: 380px) {
   .hero { padding: 18px 14px 20px; }
-  .hero-actions .btn { padding: 10px 11px; font-size: 14px; }
-  .hero-actions .btn svg { width: 17px; height: 17px; }
-  .avatar { width: 66px; height: 66px; border-radius: 16px; }
+      .avatar { width: 66px; height: 66px; border-radius: 16px; }
   .avatar svg { width: 52px; height: 52px; }
   .hero-top { gap: 12px; }
   .btn { padding: 11px 14px; font-size: 15px; }

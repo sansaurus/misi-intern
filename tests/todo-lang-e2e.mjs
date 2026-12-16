@@ -272,8 +272,9 @@ await step('English survives a refresh; dialogs and errors are English too', asy
   assert.match(await page.textContent('[data-todo-form] [data-err]'), /Please enter a task title/);
   assert.match(await page.textContent('#modal'), /Add Task.*Task Title.*Description.*Due Date.*Priority.*Category/s);
   await page.click('[data-todo-form] [data-close]');
-  await page.click('[data-action="reset"]');
-  assert.match(await page.textContent('#modal'), /Reset progress only|Full Reset/i);
+  await page.click('[data-tab="tetapan"]');
+  await page.click('[data-action="reset-all"]');
+  assert.match(await page.textContent('#modal'), /Full Reset|RESET/i);
   await page.keyboard.press('Escape');
   await closed();
 });

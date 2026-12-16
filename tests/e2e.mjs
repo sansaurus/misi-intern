@@ -122,7 +122,8 @@ await step('9. refresh keeps everything (dates, ticks, notes, tab)', async () =>
 });
 
 await step('10. CSV export downloads summary + daily rows with notes', async () => {
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#hero [data-action="export-csv"]')]);
+  await page.click('[data-tab="tetapan"]');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-action="export-csv"]')]);
   assert.match(dl.suggestedFilename(), /^progres-latihan-industri-2026-12-16\.csv$/);
   const csv = await readFile(await dl.path(), 'utf8');
   assert.ok(csv.startsWith('﻿'));
@@ -213,8 +214,8 @@ await step('8. edit dates (different months + years) recalculates', async () => 
 });
 
 await step('11. reset progress keeps dates; full reset needs typed confirmation', async () => {
-  await page.click('#hero [data-action="reset"]');
-  await page.click('.modal [data-pick="progress"]');
+  await page.click('[data-tab="tetapan"]');
+  await page.click('[data-action="reset-progress"]');
   await page.click('.modal [data-ok]');
   await page.click('[data-tab="dashboard"]');
   assert.equal(await num('completed'), 12); // back to automatic
@@ -223,14 +224,15 @@ await step('11. reset progress keeps dates; full reset needs typed confirmation'
   assert.equal(saved.settings.startDate, '2026-11-30');
   assert.equal(saved.holidays.custom.length, 3); // custom holidays kept
   // cancel full reset
-  await page.click('#hero [data-action="reset"]');
-  await page.click('.modal [data-pick="all"]');
+  await page.click('[data-tab="tetapan"]');
+  await page.click('[data-action="reset-all"]');
   assert.ok(await page.isDisabled('.modal [data-ok]'));
   await page.click('.modal .modal-foot [data-close]');
+  await page.click('[data-tab="dashboard"]');
   assert.ok(await page.isVisible('#card-baki-hari'));
   // confirm full reset
-  await page.click('#hero [data-action="reset"]');
-  await page.click('.modal [data-pick="all"]');
+  await page.click('[data-tab="tetapan"]');
+  await page.click('[data-action="reset-all"]');
   await page.fill('#confirm-text', 'reset');
   await page.click('.modal [data-ok]');
   await page.waitForSelector('#setup-form', { timeout: 3000 });

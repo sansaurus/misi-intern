@@ -190,26 +190,6 @@ function csvMeta() {
   return { student: state.settings.studentName, company: state.settings.company, stateName: stateName(ctx.stateInfo), holidayName };
 }
 
-async function resetMenu() {
-  const choice = await openModal({
-    title: t('reset.title'),
-    tone: 'pink',
-    html: `<div class="modal-body">
-      <p style="margin-top:0;font-weight:700">${t('reset.pick')}</p>
-      <button type="button" class="btn btn-block btn-yellow" data-pick="progress" style="margin-bottom:14px">${t('reset.progressOnly')}</button>
-      <p class="muted small" style="margin:-6px 0 16px;font-weight:700">${t('reset.progressHelp')}</p>
-      <button type="button" class="btn btn-block btn-red" data-pick="all">${t('set.resetAll')}</button>
-      <p class="muted small" style="margin:8px 0 0;font-weight:700">${t('reset.allHelp')}${mode === 'cloud' ? t('reset.cloudToo') : ''}.</p>
-    </div>
-    <div class="modal-foot"><button type="button" class="btn btn-sm" data-close>${t('common.cancel')}</button></div>`,
-    onMount(dlg, close) {
-      dlg.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => close(b.dataset.pick)));
-    },
-  });
-  if (choice === 'progress') resetProgress();
-  if (choice === 'all') resetAll();
-}
-
 async function resetProgress() {
   const n = Object.keys(state.days).length;
   const ok = await confirmDialog({
@@ -447,7 +427,6 @@ document.addEventListener('click', (e) => {
     switch (act.dataset.action) {
       case 'export-csv': return exportCSV();
       case 'copy-csv': return copyText(buildCSV(ctx.result, csvMeta())).then((ok) => toast(ok ? t('csv.copied') : t('csv.copyFailed')));
-      case 'reset': return resetMenu();
       case 'reset-progress': return resetProgress();
       case 'reset-all': return resetAll();
       case 'backup': return backup();

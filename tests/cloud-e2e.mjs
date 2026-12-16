@@ -361,8 +361,8 @@ await step('language syncs between devices and never touches the data', async ()
 });
 
 await step('13. CSV export still works when signed in', async () => {
-  await A.page.click('[data-tab="dashboard"]');
-  const [dl] = await Promise.all([A.page.waitForEvent('download'), A.page.click('#hero [data-action="export-csv"]')]);
+  await A.page.click('[data-tab="tetapan"]');
+  const [dl] = await Promise.all([A.page.waitForEvent('download'), A.page.click('[data-action="export-csv"]')]);
   const csv = await readFile(await dl.path(), 'utf8');
   assert.ok(csv.includes('Nama Pelajar,Ahmad'));
   assert.ok(csv.includes('Syarikat,XYZ Robotics'));
@@ -370,8 +370,8 @@ await step('13. CSV export still works when signed in', async () => {
 });
 
 await step('14. reset progress clears cloud days but keeps names + dates', async () => {
-  await A.page.click('#hero [data-action="reset"]');
-  await A.page.click('.modal [data-pick="progress"]');
+  await A.page.click('[data-tab="tetapan"]');
+  await A.page.click('[data-action="reset-progress"]');
   await A.page.click('.modal [data-ok]');
   await A.page.waitForTimeout(300);
   await synced(A.page);
@@ -545,8 +545,8 @@ await step('15. responsive: auth + app, no horizontal scroll (320px, tablet, des
 });
 
 await step('14. full reset (typed confirmation) resets names in the cloud too', async () => {
-  await B.page.click('#hero [data-action="reset"]');
-  await B.page.click('.modal [data-pick="all"]');
+  await B.page.click('[data-tab="tetapan"]');
+  await B.page.click('[data-action="reset-all"]');
   await B.page.fill('#confirm-text', 'RESET');
   await B.page.click('.modal [data-ok]');
   await B.page.waitForSelector('#setup-form');
