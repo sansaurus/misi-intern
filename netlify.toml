@@ -1,0 +1,15 @@
+# Netlify builds the site from this repository on every push.
+# Set SUPABASE_URL and SUPABASE_ANON_KEY (the public anon/publishable key, never
+# the service_role key) in Netlify: Site configuration → Environment variables.
+[build]
+  command = "npm ci && npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+# Always fetch the newest service worker so updates reach installed apps.
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"

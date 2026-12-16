@@ -1,0 +1,24 @@
+{
+  "name": "intern-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Penjejak Progres & Checklist Latihan Industri - internship progress tracker",
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/dev.js",
+    "build": "node scripts/build.js",
+    "preview": "node scripts/serve.js",
+    "test": "node --test tests/*.test.js",
+    "test:e2e": "node tests/e2e.mjs",
+    "test:rls": "node --test tests/rls.test.mjs",
+    "test:cloud": "node tests/cloud-e2e.mjs",
+    "icons": "node scripts/make-icons.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "supabase": "^3.6.0"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.1"
+  }
+}

@@ -1,0 +1,9 @@
+node_modules/
+.venv/
+.env
+.env.*
+!.env.example
+supabase/.temp/
+supabase/.branches/
+dist/
+*.zip
