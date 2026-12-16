@@ -218,22 +218,22 @@ export function dashboardView(ctx) {
   </section>
 
   <section class="stats" aria-label="${t('dash.stats')}">
-    <article class="stat yellow" id="card-baki-hari">
+    <article class="stat accent-yellow" id="card-baki-hari">
       <div class="stat-head"><div class="stat-label">${t('dash.daysLeft')}</div><span class="badge black">${t('dash.mission')}</span></div>
       <div class="stat-value"><span class="stat-num" data-count="remaining">${r.remaining}</span><span class="stat-unit">${t('dash.daysLeftUnit')}</span></div>
       <div class="stat-sub">${t('dash.excl', { days: esc(weekendDaysText(state.settings.weekendDays) || '-'), n: holCount })}</div>
     </article>
-    <article class="stat" id="card-hari-selesai">
-      <div class="stat-head"><div class="stat-label red">${t('dash.daysDone')}</div><span class="check-box">${ICONS.check}</span></div>
-      <div class="stat-value"><span class="stat-num red" data-count="completed">${r.completed}</span><span class="stat-unit">${t('dash.ofDays', { n: r.totalWorking })}</span></div>
+    <article class="stat accent-teal" id="card-hari-selesai">
+      <div class="stat-head"><div class="stat-label">${t('dash.daysDone')}</div><span class="check-box">${ICONS.checkDark}</span></div>
+      <div class="stat-value"><span class="stat-num" data-count="completed">${r.completed}</span><span class="stat-unit">${t('dash.ofDays', { n: r.totalWorking })}</span></div>
       <div class="stat-sub">${t('dash.leave', { n: r.leave })}${r.missed ? `<small>${t('dash.absent', { n: r.missed })}</small>` : ''}</div>
     </article>
-    <article class="stat" id="card-baki-minggu">
-      <div class="stat-head"><div class="stat-label turq">${t('dash.weeksLeft')}</div><span class="badge turq">${esc(MILESTONES[Math.min(r.milestoneIndex + 1, 4)].label.replace('!', ''))}</span></div>
+    <article class="stat accent-teal" id="card-baki-minggu">
+      <div class="stat-head"><div class="stat-label">${t('dash.weeksLeft')}</div><span class="badge">${esc(MILESTONES[Math.min(r.milestoneIndex + 1, 4)].label.replace('!', ''))}</span></div>
       <div class="stat-value"><span class="stat-num" data-count="weeks" data-dec="${Number.isInteger(r.workingWeeksRemaining) ? 0 : 1}">${fmtNum(r.workingWeeksRemaining)}</span><span class="stat-unit">${t('dash.workWeeks')}</span></div>
       <div class="stat-sub">${weekLine(r)}<small>${t('dash.calWeeksLeft', { n: r.calendarWeeksRemaining, d: r.daysPerWeek })}</small></div>
     </article>
-    <article class="stat pink" id="card-cuti-umum">
+    <article class="stat accent-pink" id="card-cuti-umum">
       <div class="stat-head"><div class="stat-label">${t('dash.hols')}</div><span class="badge">${esc(stateName(stateInfo).replace(/^(WP|FT) /, ''))}</span></div>
       <div class="stat-value"><span class="stat-num" data-count="hols">${holCount}</span><span class="stat-unit">${t('dash.holsUnit')}</span></div>
       <div class="stat-sub">${t('dash.baseToNet', { a: r.weekdaysCount, b: r.totalWorking })}${r.holidaysOnWeekends.length ? `<small>${t('dash.onWeekends', { n: r.holidaysOnWeekends.length })}</small>` : ''}</div>
@@ -300,7 +300,7 @@ export function tickButton(d, ctx) {
   if (d.type !== 'work') return `<span class="tick blank"></span>`;
   const future = d.state === 'upcoming';
   const cls = d.state === 'done' ? 'on' : d.state === 'leave' ? 'leave' : d.state === 'missed' ? 'missed' : '';
-  const icon = d.state === 'leave' ? ICONS.leave : d.state === 'missed' ? ICONS.x.replace('stroke="currentColor"', 'stroke="#fff"') : ICONS.checkDark;
+  const icon = d.state === 'leave' ? ICONS.leave : d.state === 'missed' ? ICONS.x : ICONS.checkDark;
   const label = future ? t('chk.notYet') : d.state === 'done' ? t('chk.markUndone') : t('chk.markDone');
   return `<button type="button" class="tick ${cls}" data-toggle="${d.date}" ${future ? 'disabled' : ''} aria-label="${label} ${D.formatShort(d.date)}" title="${label}">${icon}</button>`;
 }
@@ -393,7 +393,7 @@ export function calendarView(ctx) {
     const isToday = date === ctx.today;
     if (!e) {
       const cls = ['cell', 'out', weekend.has(D.weekday(date)) ? 'weekend' : '', names ? 'holiday' : '', isToday ? 'today' : ''].join(' ');
-      cells += `<div class="${cls}" title="${names ? hnames(names).join(', ') : t('cal.outside')}"><span>${day}</span></div>`;
+      cells += `<div class="${cls}"${isToday ? ` data-today="${esc(t('chk.today'))}"` : ''} title="${names ? hnames(names).join(', ') : t('cal.outside')}"><span>${day}</span></div>`;
       continue;
     }
     let cls = 'cell';
@@ -409,7 +409,7 @@ export function calendarView(ctx) {
     if (e.type === 'holiday' || (e.type === 'weekend' && names)) counts.off++;
     if (isToday) cls += ' today';
     const title = `${D.formatLong(date)}${names ? ' · ' + names.map(holidayName).join(', ') : ''}${e.type === 'work' ? ' · ' + dayStateLabel(e.state) : ''}${e.note ? t('cal.note') + e.note : ''}`;
-    cells += `<button type="button" class="${cls}" data-open-day="${date}" title="${esc(title)}" aria-label="${esc(title)}"><span>${day}</span>${e.note ? '<i class="dot"></i>' : ''}<span class="mark">${mark}</span></button>`;
+    cells += `<button type="button" class="${cls}"${isToday ? ` data-today="${esc(t('chk.today'))}"` : ''} data-open-day="${date}" title="${esc(title)}" aria-label="${esc(title)}"><span>${day}</span>${e.note ? '<i class="dot"></i>' : ''}<span class="mark">${mark}</span></button>`;
   }
   const dows = WEEK_ORDER.map((d) => `<div class="cal-dow ${weekend.has(d) ? 'we' : ''}">${D.dayShort(d)}</div>`).join('');
   const minM = r.valid ? D.monthKey(r.startDate) : null;
@@ -435,10 +435,10 @@ export function calendarView(ctx) {
         <span><i style="background:var(--turq)"></i>${t('cal.lgDone')}</span>
         <span><i style="background:var(--white)"></i>${t('cal.lgUpcoming')}</span>
         <span><i style="background:var(--pink)"></i>${t('cal.lgHoliday')}</span>
-        <span><i style="background:repeating-linear-gradient(45deg,#EEF1F5 0 4px,#d5dae2 4px 8px)"></i>${t('cal.lgWeekend')}</span>
+        <span><i class="lg-weekend"></i>${t('cal.lgWeekend')}</span>
         <span><i style="background:var(--yellow)"></i>${t('cal.lgLeave')}</span>
-        <span><i style="border-color:var(--red)"></i>${t('cal.lgAbsent')}</span>
-        <span><i style="box-shadow:0 0 0 2px var(--red)"></i>${t('cal.lgToday')}</span>
+        <span><i style="border-color:var(--danger)"></i>${t('cal.lgAbsent')}</span>
+        <span><i style="box-shadow:0 0 0 2px var(--black)"></i>${t('cal.lgToday')}</span>
       </div>
     </section>
   </div>`;
@@ -573,24 +573,24 @@ export function todoView(ctx) {
     ${ctx.sync?.dbUpdate ? `<div class="notice error">${t('todo.dbNotice')}</div>` : ''}
 
     <section class="stats" aria-label="${t('dash.stats')}">
-      <article class="stat yellow" id="todo-stat-total">
+      <article class="stat accent-yellow" id="todo-stat-total">
         <div class="stat-head"><div class="stat-label">${t('todo.statTotal')}</div><span class="badge black">${ICONS.clipboard}</span></div>
         <div class="stat-value"><span class="stat-num" data-count="todoTotal">${st.total}</span><span class="stat-unit">${t('todo.unitTasks', { n: st.total })}</span></div>
         <div class="stat-sub">${t('todo.statTotalSub')}</div>
       </article>
-      <article class="stat" id="todo-stat-done">
-        <div class="stat-head"><div class="stat-label turq">${t('todo.statDone')}</div><span class="check-box turq">${ICONS.check}</span></div>
+      <article class="stat accent-teal" id="todo-stat-done">
+        <div class="stat-head"><div class="stat-label">${t('todo.statDone')}</div><span class="check-box">${ICONS.checkDark}</span></div>
         <div class="stat-value"><span class="stat-num" data-count="todoDone">${st.done}</span><span class="stat-unit">/ ${st.total}</span></div>
         <div class="stat-sub">${t('todo.statDoneSub', { pct: st.pct })}</div>
       </article>
-      <article class="stat" id="todo-stat-pending">
+      <article class="stat accent-teal" id="todo-stat-pending">
         <div class="stat-head"><div class="stat-label">${t('todo.statPending')}</div><span class="badge">⏳</span></div>
         <div class="stat-value"><span class="stat-num" data-count="todoPending">${st.pending}</span><span class="stat-unit">${t('todo.unitTasks', { n: st.pending })}</span></div>
         <div class="stat-sub">${t('todo.statPendingSub', { n: st.noDate })}</div>
       </article>
-      <article class="stat ${st.overdue ? 'pink' : ''}" id="todo-stat-overdue">
-        <div class="stat-head"><div class="stat-label ${st.overdue ? '' : 'red'}">${t('todo.statOverdue')}</div><span class="badge">⏰</span></div>
-        <div class="stat-value"><span class="stat-num ${st.overdue ? '' : 'red'}" data-count="todoOverdue">${st.overdue}</span><span class="stat-unit">${t('todo.unitTasks', { n: st.overdue })}</span></div>
+      <article class="stat accent-pink" id="todo-stat-overdue">
+        <div class="stat-head"><div class="stat-label">${t('todo.statOverdue')}</div><span class="badge">⏰</span></div>
+        <div class="stat-value"><span class="stat-num" data-count="todoOverdue">${st.overdue}</span><span class="stat-unit">${t('todo.unitTasks', { n: st.overdue })}</span></div>
         <div class="stat-sub">${st.overdue ? t('todo.statOverdueSub') : t('todo.statOverdueNone')}</div>
       </article>
     </section>

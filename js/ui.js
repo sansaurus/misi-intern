@@ -36,16 +36,16 @@ export const ICONS = {
  * Original cartoon avatar: a cheerful chibi intern kid (drawn for this app).
  */
 export const AVATAR = `<svg viewBox="0 0 64 64" aria-label="Avatar intern" role="img">
-  <path d="M14 58c1-9 8-14 18-14s17 5 18 14z" fill="#F51F45" stroke="#171923" stroke-width="2.6" stroke-linejoin="round"/>
-  <path d="M26 45l6 6 6-6" fill="#fff" stroke="#171923" stroke-width="2.2" stroke-linejoin="round"/>
-  <ellipse cx="32" cy="29" rx="18" ry="16.5" fill="#FFE2C6" stroke="#171923" stroke-width="2.6"/>
-  <path d="M14.5 27c-1-11 7-17 17.5-17s18.5 6 17.5 17c-3-4-6-6-9-6.5 1 2 1 3.5 0 5-2.5-3-6-5-9-5.2-3 .5-7 2.5-9.5 6-.8-2-.4-4 .8-5.8C19.8 21 17 23.5 14.5 27z" fill="#171923"/>
-  <ellipse cx="25" cy="31" rx="3.6" ry="4.6" fill="#171923"/>
-  <ellipse cx="39" cy="31" rx="3.6" ry="4.6" fill="#171923"/>
+  <path d="M14 58c1-9 8-14 18-14s17 5 18 14z" fill="#F47BAA" stroke="#24242C" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M26 45l6 6 6-6" fill="#fff" stroke="#24242C" stroke-width="2.2" stroke-linejoin="round"/>
+  <ellipse cx="32" cy="29" rx="18" ry="16.5" fill="#FFE2C6" stroke="#24242C" stroke-width="2.6"/>
+  <path d="M14.5 27c-1-11 7-17 17.5-17s18.5 6 17.5 17c-3-4-6-6-9-6.5 1 2 1 3.5 0 5-2.5-3-6-5-9-5.2-3 .5-7 2.5-9.5 6-.8-2-.4-4 .8-5.8C19.8 21 17 23.5 14.5 27z" fill="#24242C"/>
+  <ellipse cx="25" cy="31" rx="3.6" ry="4.6" fill="#24242C"/>
+  <ellipse cx="39" cy="31" rx="3.6" ry="4.6" fill="#24242C"/>
   <circle cx="26.3" cy="29.2" r="1.4" fill="#fff"/><circle cx="40.3" cy="29.2" r="1.4" fill="#fff"/>
-  <ellipse cx="19.5" cy="37" rx="3.2" ry="2" fill="#F66BAA" opacity=".85"/>
-  <ellipse cx="44.5" cy="37" rx="3.2" ry="2" fill="#F66BAA" opacity=".85"/>
-  <path d="M28.5 38.5q3.5 4 7 0" fill="#F51F45" stroke="#171923" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="19.5" cy="37" rx="3.2" ry="2" fill="#F47BAA" opacity=".85"/>
+  <ellipse cx="44.5" cy="37" rx="3.2" ry="2" fill="#F47BAA" opacity=".85"/>
+  <path d="M28.5 38.5q3.5 4 7 0" fill="#F47BAA" stroke="#24242C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>`;
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
