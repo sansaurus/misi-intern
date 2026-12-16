@@ -52,6 +52,17 @@ export async function buildAll({ dev = false, quiet = false } = {}) {
   checkPublicKey(key);
   if (url && !/^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(url)) throw new Error(`SUPABASE_URL must start with https:// (got ${url})`);
   if (!!url !== !!key) throw new Error('Set BOTH SUPABASE_URL and SUPABASE_ANON_KEY (or neither for local-only mode).');
+  // On a hosting build (Netlify, Vercel, Cloudflare Pages, CI) a missing key would
+  // silently publish the no-login, this-device-only version. Fail loudly instead.
+  // Set ALLOW_LOCAL_ONLY=1 to publish a local-only site on purpose.
+  const hosted = process.env.NETLIFY === 'true' || process.env.VERCEL === '1' || process.env.CF_PAGES === '1' || process.env.CI === 'true';
+  if (hosted && !url && process.env.ALLOW_LOCAL_ONLY !== '1') {
+    throw new Error(
+      'SUPABASE_URL and SUPABASE_ANON_KEY are not set for this build, so the site would have no login.\n' +
+      '  Netlify: Site configuration → Environment variables → add both (scope: Builds; deploy contexts: all),\n' +
+      '  then Deploys → Trigger deploy → Clear cache and deploy site.'
+    );
+  }
 
   const result = await build({
     entryPoints: [join(root, 'js/app.js')],
