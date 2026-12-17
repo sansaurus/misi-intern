@@ -914,17 +914,19 @@ async function refreshPhoto() {
 }
 
 async function uploadPhoto(file) {
-  if (!/^image\//.test(file.type)) return toast(t('ph.notImage'));
+  // iPhone files can arrive with no type (e.g. HEIC from the Files app): check the name too.
+  if (!/^image\//.test(file.type) && !/\.(jpe?g|png|gif|webp|heic|heif|bmp)$/i.test(file.name || '')) return toast(t('ph.notImage'));
   try {
     const blob = await photo.shrinkImage(file);
     const key = currentPhotoKey();
     await photo.savePhoto(key, blob);
-    setPhotoUrl(key, URL.createObjectURL(blob));
+    const saved = await photo.loadPhoto(key); // show what was really stored
+    setPhotoUrl(key, URL.createObjectURL(saved || blob));
     render();
     toast(t('ph.saved'));
   } catch (e) {
-    console.warn(e);
-    toast(t('ph.failed'));
+    console.warn('Timetable photo not saved:', e);
+    toast(t('ph.failed'), 6000);
   }
 }
 

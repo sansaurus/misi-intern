@@ -736,7 +736,7 @@ const S = {
   'ph.removeTitle': ['Buang gambar?', 'Remove photo?'],
   'ph.removeMsg': ['Buang gambar jadual daripada peranti ini? Kelas yang anda masukkan tidak terjejas.', "Remove the timetable photo from this device? The classes you entered aren't affected."],
   'ph.notImage': ['Sila pilih fail gambar (JPG / PNG / tangkapan skrin).', 'Please choose an image file (JPG / PNG / screenshot).'],
-  'ph.failed': ['Gambar tidak dapat disimpan pada peranti ini.', "The photo couldn't be saved on this device."],
+  'ph.failed': ['Gambar tidak dapat disimpan pada peranti ini. Cuba tangkapan skrin jadual, atau buka MisiKu dalam tab biasa (bukan Private / Incognito).', "The photo couldn't be saved on this device. Try a screenshot of the timetable, or open MisiKu in a normal tab (not Private / Incognito)."],
   'ph.openFull': ['Buka saiz penuh', 'Open full size'],
 
   // ---- class reminders ----
