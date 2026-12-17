@@ -1,0 +1,3 @@
+# Old address → MisiKu. The page (/) and /sw.js are real files, so they are served
+# instead: the page rescues device-only data first, sw.js removes the old offline app.
+/*  https://misiku-app.netlify.app/:splat  301

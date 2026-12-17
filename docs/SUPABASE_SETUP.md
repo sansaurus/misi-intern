@@ -126,10 +126,10 @@ The SQL file from step 5 already did this. Check it:
 2. Open **Authentication** → **URL Configuration**:
    - **Site URL**: the address where your app runs.
      - While testing on your computer: `http://localhost:5173/`
-     - After you publish it (step 9): your HTTPS address, e.g. `https://misiku.netlify.app/`
+     - After you publish it (step 9): your HTTPS address, e.g. `https://misiku-app.netlify.app/`
    - **Redirect URLs** → **Add URL**: add **every** address you use, e.g.
      - `http://localhost:5173/`
-     - `https://misiku.netlify.app/`
+     - `https://misiku-app.netlify.app/`
 
    These are the pages that confirmation and password-reset links may open. A link to an address that isn't in the list goes to the Site URL instead.
 3. **Email limits**: Supabase's built-in email sender only sends a few emails per hour and is meant for testing. That is fine for you and a few friends. If you hit *"Terlalu banyak cubaan"* (too many attempts), wait an hour. For more users, set up your own SMTP server (for example Resend, Brevo or Gmail SMTP) in **Authentication** → **Emails** → **SMTP Settings**.

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ms">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>MisiKu – alamat baharu / new address</title>
+  <script>
+    // Old address of Misi Intern. Send everyone to MisiKu, keeping the path, ?query and #hash.
+    // Only people who used the app WITHOUT an account have data that lives on this address
+    // (browser storage belongs to one address); they are offered a backup file first.
+    var NEW = 'https://misiku-app.netlify.app';
+    var target = NEW + location.pathname + location.search + location.hash;
+    var raw = null, hasData = false, signedIn = false, localMode = false;
+    try {
+      raw = localStorage.getItem('internTracker.v1');
+      signedIn = !!localStorage.getItem('internTracker.auth');
+      localMode = localStorage.getItem('internTracker.mode') === '1';
+      var s = raw && JSON.parse(raw);
+      hasData = !!(s && ((s.settings && s.settings.startDate) || (s.days && Object.keys(s.days).length) || (s.todos && s.todos.length) || (s.classes && s.classes.length)));
+    } catch (e) { hasData = false; }
+    if (!hasData || (signedIn && !localMode)) location.replace(target);
+    else document.documentElement.className = 'rescue';
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(function () {});
+  </script>
+  <style>
+    :root { --cream:#FFF4DF; --yellow:#FFD66B; --teal:#54C9B7; --coral:#F47BAA; --ink:#24242C; --mint:#EAF8F3; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px; background: var(--mint); color: var(--ink);
+      font: 600 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .card { width: 100%; max-width: 460px; background: #fff; border: 3px solid var(--ink); border-radius: 22px; box-shadow: 5px 5px 0 var(--ink); overflow: hidden; }
+    .head { background: var(--coral); border-bottom: 3px solid var(--ink); padding: 18px 20px; }
+    h1 { margin: 0; font-size: 24px; line-height: 1.2; }
+    .body { padding: 18px 20px 22px; }
+    p { margin: 0 0 12px; }
+    ol { margin: 0 0 16px; padding-left: 22px; }
+    li { margin-bottom: 4px; }
+    .btn { display: block; width: 100%; margin: 10px 0 0; padding: 13px 16px; border: 3px solid var(--ink); border-radius: 14px; box-shadow: 3px 3px 0 var(--ink);
+      font: inherit; font-weight: 800; text-align: center; text-decoration: none; color: var(--ink); cursor: pointer; }
+    .btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+    .b1 { background: var(--yellow); } .b2 { background: var(--teal); }
+    .muted { font-size: 13px; opacity: .75; }
+    .en { border-top: 2px dashed var(--ink); margin-top: 16px; padding-top: 12px; }
+    #rescue, .rescue #wait { display: none; } .rescue #rescue { display: block; }
+    .done { background: var(--cream); border: 2px solid var(--ink); border-radius: 12px; padding: 8px 12px; margin-top: 10px; display: none; }
+  </style>
+</head>
+<body>
+  <p id="wait">Membuka MisiKu… / Opening MisiKu… <a href="https://misiku-app.netlify.app/">misiku-app.netlify.app</a></p>
+
+  <main id="rescue" class="card">
+    <div class="head"><h1>📦 Misi Intern kini MisiKu!</h1></div>
+    <div class="body">
+      <p>Alamat baharu: <b>misiku-app.netlify.app</b>. Anda guna app ini <b>tanpa akaun</b>, jadi data anda hanya ada di alamat lama ini. Bawa ia bersama:</p>
+      <button class="btn b1" style="margin-top:4px" id="dl" type="button">📥 Muat turun sandaran / Download backup</button>
+      <div class="done" id="done">✔ Fail disimpan / File saved: <b id="fname"></b></div>
+      <a class="btn b2" id="go" href="https://misiku-app.netlify.app/">👉 Pergi ke MisiKu / Go to MisiKu</a>
+      <p style="margin-top:16px"><b>Langkah:</b></p>
+      <ol>
+        <li>Tekan <b>Muat turun sandaran</b>.</li>
+        <li>Tekan <b>Pergi ke MisiKu</b> → <b>Teruskan tanpa akaun</b>.</li>
+        <li>Buka <b>Tetapan</b> → <b>Pulih sandaran</b> → pilih fail tadi.</li>
+      </ol>
+      <div class="en">
+        <p><b>Misi Intern is now MisiKu!</b> You used the app <b>without an account</b>, so your data only lives on this old address. Take it with you:</p>
+        <ol>
+          <li>Tap <b>Download backup</b>.</li>
+          <li>Tap <b>Go to MisiKu</b> → <b>Continue without an account</b>.</li>
+          <li>Open <b>Settings</b> → <b>Restore backup</b> → choose the file.</li>
+        </ol>
+      </div>
+      <p class="muted" style="margin-top:14px">Data anda tidak dipadam di sini. Gambar jadual kelas perlu ditambah semula. / Nothing is deleted here. Re-add your timetable photo in MisiKu.</p>
+    </div>
+  </main>
+
+  <script>
+    document.getElementById('go').href = target;
+    document.getElementById('dl').addEventListener('click', function () {
+      var pretty = raw;
+      try { pretty = JSON.stringify(JSON.parse(raw), null, 2); } catch (e) {}
+      var name = 'sandaran-misiku-' + new Date().toISOString().slice(0, 10) + '.json';
+      var url = URL.createObjectURL(new Blob([pretty], { type: 'application/json' }));
+      var a = document.createElement('a');
+      a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+      document.getElementById('fname').textContent = name;
+      document.getElementById('done').style.display = 'block';
+    });
+  </script>
+</body>
+</html>
