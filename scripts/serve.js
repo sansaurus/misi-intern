@@ -31,7 +31,7 @@ export function serve(root, port = Number(process.env.PORT) || 5173) {
     }
   });
   return new Promise((resolve) => server.listen(port, () => {
-    console.log(`Misi Intern berjalan di http://localhost:${port}`);
+    console.log(`MisiKu berjalan di http://localhost:${port}`);
     resolve(server);
   }));
 }

@@ -65,7 +65,7 @@ const pl = (n, one, many) => (n === 1 ? one : many);
 // [Bahasa Melayu, English]
 const S = {
   // ---- app / header ----
-  'app.title': ['Misi Intern – Penjejak Latihan Industri', 'Misi Intern – Internship Tracker'],
+  'app.title': ['MisiKu – Penjejak Latihan Industri', 'MisiKu – Internship Tracker'],
   'app.tracker': ['Penjejak Latihan Industri', 'Internship Tracker'],
   'app.noscript': ['Aplikasi ini memerlukan JavaScript.', 'This app needs JavaScript.'],
   'hero.mission': [(v) => (v.name ? `Misi Intern ${v.name}!` : 'Misi Intern!'), (v) => (v.name ? `${v.name}${/s$/i.test(v.name) ? "'" : "'s"} Internship Mission!` : 'Internship Mission!')],
@@ -597,7 +597,7 @@ const S = {
   'todo.count': [(v) => `${v.n} tugasan`, (v) => `${v.n} ${pl(v.n, 'task', 'tasks')}`],
   'todo.dbNotice': ['Tugasan disimpan pada peranti ini dahulu. Ia akan disegerak ke awan selepas pangkalan data dikemas kini (lihat Tetapan → Akaun).', "Tasks are kept on this device for now. They'll sync to the cloud once the database is updated (see Settings → Account)."],
   // ===== Student (semester) mode: "@s" variants of internship wording =====
-  'app.title@s': ['Misi Semester – Penjejak Semester', 'Misi Semester – Semester Tracker'],
+  'app.title@s': ['MisiKu – Penjejak Semester', 'MisiKu – Semester Tracker'],
   'app.tracker@s': ['Penjejak Semester', 'Semester Tracker'],
   'hero.mission@s': [(v) => (v.name ? `Misi Semester ${v.name}!` : 'Misi Semester!'), (v) => (v.name ? `${v.name}${/s$/i.test(v.name) ? "'" : "'s"} Semester Mission!` : 'Semester Mission!')],
   'hero.setDates@s': ['Tetapkan tarikh mula &amp; tamat semester untuk mula', 'Set your semester start &amp; end dates to begin'],

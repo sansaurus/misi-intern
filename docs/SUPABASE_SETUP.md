@@ -190,7 +190,7 @@ The app must be served over **HTTPS** to sync between devices and to be installa
 - **iPhone / iPad (Safari)**: Share button → **Add to Home Screen**.
 - **Windows / Mac / Linux (Chrome or Edge)**: click the install icon in the address bar.
 
-The installed app opens full screen with the Misi Intern icon. The app screens still load without internet. Changes made offline are saved on the device and uploaded automatically when you're back online.
+The installed app opens full screen with the MisiKu icon. The app screens still load without internet. Changes made offline are saved on the device and uploaded automatically when you're back online.
 
 ---
 

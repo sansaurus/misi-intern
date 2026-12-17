@@ -170,7 +170,7 @@ export function foldLine(line) {
  * Times are "floating" (the phone's local time).
  */
 export function buildICS(classes, { startDate, endDate, isOff = () => false, before = 10, calName = 'Timetable', kindLabel = (k) => k, now = new Date() }) {
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Misi Intern//Timetable//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', `X-WR-CALNAME:${icsText(calName)}`];
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//MisiKu//Timetable//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', `X-WR-CALNAME:${icsText(calName)}`];
   let events = 0;
   for (const c of [...(classes || [])].sort((a, b) => a.day - b.day || byTime(a, b))) {
     let first = startDate;

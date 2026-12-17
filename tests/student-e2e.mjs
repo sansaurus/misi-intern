@@ -89,7 +89,7 @@ await step('setup: intern by default; choosing student changes wording and adds 
   assert.match(await page.textContent('#tt-today'), /Masukkan jadual kelas/);
   assert.match(await page.textContent('#card-baki-minggu'), /minggu kuliah/);
   assert.equal((await saved()).settings.userType, 'student');
-  assert.match(await page.title(), /Misi Semester/);
+  assert.match(await page.title(), /MisiKu – Penjejak Semester/);
 });
 
 await step('timetable: empty state, then add a class on two days at once', async () => {

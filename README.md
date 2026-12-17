@@ -1,4 +1,6 @@
-# Misi Intern – Penjejak Progres & Checklist Latihan Industri
+# MisiKu – Penjejak Latihan Industri & Semester
+
+*Previously "Misi Intern".* For interns **and** college/university students.
 
 An internship progress tracker in a manga sticker style (red / yellow / pink / turquoise, thick black borders, offset shadows).
 You enter **only the start and end dates**. The app works out everything else. Data is saved in the browser and, optionally, synced to your Supabase account across devices.
