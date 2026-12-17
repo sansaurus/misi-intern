@@ -12,9 +12,10 @@
 //    on top and hands the merged state to the app. A Realtime subscription on
 //    the user's `sync_cursor` row (plus focus/online/interval checks) triggers
 //    pulls, so changes from other devices appear automatically.
-//  * Newer tables/columns (todos, user_settings.language) are optional: if the
-//    database has not been updated yet, those changes stay queued on this
-//    device (nothing is lost) and are uploaded once the SQL update is run.
+//  * Newer tables/columns (todos, classes, user_settings.language,
+//    user_settings.user_type) are optional: if the database has not been
+//    updated yet, those changes stay queued / kept on this device (nothing is
+//    lost) and are uploaded once the SQL update is run.
 import { defaultState, sanitize } from './store.js';
 import { t } from './i18n.js';
 
@@ -24,7 +25,11 @@ const KEYED = {
   custom_holidays: { pk: 'id', conflict: 'user_id,id' },
   disabled_holidays: { pk: 'holiday_key', conflict: 'user_id,holiday_key' },
   todos: { pk: 'id', conflict: 'user_id,id' },
+  classes: { pk: 'id', conflict: 'user_id,id' },
 };
+// Tables / user_settings columns added by later SQL updates (may not exist yet).
+const OPT_TABLES = ['todos', 'classes'];
+const OPT_COLS = ['language', 'user_type'];
 export const SYNC_TABLES = [...SINGLE, ...Object.keys(KEYED)];
 
 /* ------------------------------------------------------------------ */
@@ -38,12 +43,13 @@ const isoTs = (v) => {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 };
 const LANGS = ['ms', 'en'];
+const USER_TYPES = ['intern', 'student'];
 
 // Row builders: one place that defines the exact column shape of each table.
 const ROW = {
   profiles: (r) => ({ student_name: String(r.student_name ?? '').slice(0, 60), company_name: String(r.company_name ?? '').slice(0, 100) }),
   internships: (r) => ({ start_date: r.start_date || null, end_date: r.end_date || null }),
-  user_settings: (r) => ({ state_code: r.state_code || 'JHR', weekend_days: sortNums(r.weekend_days || [6, 0]), count_today: !!r.count_today, language: LANGS.includes(r.language) ? r.language : null }),
+  user_settings: (r) => ({ state_code: r.state_code || 'JHR', weekend_days: sortNums(r.weekend_days || [6, 0]), count_today: !!r.count_today, language: LANGS.includes(r.language) ? r.language : null, user_type: USER_TYPES.includes(r.user_type) ? r.user_type : null }),
   daily_entries: (r) => ({ day: r.day, status: r.status || null, note: String(r.note || '').slice(0, 1000) }),
   custom_holidays: (r) => ({ id: String(r.id), holiday_date: r.holiday_date, name: String(r.name || 'Cuti').slice(0, 100) }),
   disabled_holidays: (r) => ({ holiday_key: String(r.holiday_key) }),
@@ -58,6 +64,19 @@ const ROW = {
     completed_at: r.is_completed ? isoTs(r.completed_at) : null,
     created_at: isoTs(r.created_at) || new Date(0).toISOString(),
   }),
+  classes: (r) => ({
+    id: String(r.id),
+    subject: String(r.subject || '').slice(0, 100),
+    code: String(r.code || '').slice(0, 30),
+    kind: r.kind || 'lecture',
+    day_of_week: Number(r.day_of_week) || 0,
+    start_time: String(r.start_time || '').slice(0, 5),
+    end_time: String(r.end_time || '').slice(0, 5),
+    room: String(r.room || '').slice(0, 100),
+    lecturer: String(r.lecturer || '').slice(0, 100),
+    color: r.color || 'teal',
+    created_at: isoTs(r.created_at) || new Date(0).toISOString(),
+  }),
 };
 
 /** App state -> { profiles: row, ..., daily_entries: { day: row } ... } */
@@ -66,11 +85,12 @@ export function stateToRows(state) {
   const rows = {
     profiles: ROW.profiles({ student_name: s.studentName, company_name: s.company }),
     internships: ROW.internships({ start_date: s.startDate, end_date: s.endDate }),
-    user_settings: ROW.user_settings({ state_code: s.state, weekend_days: s.weekendDays, count_today: s.countToday, language: s.language }),
+    user_settings: ROW.user_settings({ state_code: s.state, weekend_days: s.weekendDays, count_today: s.countToday, language: s.language, user_type: s.userType }),
     daily_entries: {},
     custom_holidays: {},
     disabled_holidays: {},
     todos: {},
+    classes: {},
   };
   for (const [day, r] of Object.entries(state.days || {})) {
     if (r && (r.status || r.note)) rows.daily_entries[day] = ROW.daily_entries({ day, status: r.status, note: r.note });
@@ -81,6 +101,12 @@ export function stateToRows(state) {
     rows.todos[td.id] = ROW.todos({
       id: td.id, title: td.title, description: td.description, due_date: td.due, priority: td.priority, category: td.category,
       is_completed: td.done, completed_at: td.completedAt, created_at: td.createdAt,
+    });
+  }
+  for (const c of state.classes || []) {
+    rows.classes[c.id] = ROW.classes({
+      id: c.id, subject: c.subject, code: c.code, kind: c.kind, day_of_week: c.day, start_time: c.start, end_time: c.end,
+      room: c.room, lecturer: c.lecturer, color: c.color, created_at: c.createdAt,
     });
   }
   return rows;
@@ -112,6 +138,7 @@ export function rowsToState(rows) {
     s.weekendDays = [...rows.user_settings.weekend_days];
     s.countToday = rows.user_settings.count_today;
     s.language = rows.user_settings.language || '';
+    s.userType = rows.user_settings.user_type || '';
   }
   for (const r of Object.values(rows.daily_entries)) {
     const rec = {};
@@ -128,6 +155,12 @@ export function rowsToState(rows) {
     .map((r) => ({
       id: r.id, title: r.title, description: r.description, due: r.due_date || '', priority: r.priority, category: r.category,
       done: r.is_completed, completedAt: r.completed_at || '', createdAt: r.created_at,
+    }));
+  st.classes = Object.values(rows.classes || {})
+    .sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id < b.id ? -1 : 1))
+    .map((r) => ({
+      id: r.id, subject: r.subject, code: r.code, kind: r.kind, day: r.day_of_week, start: r.start_time, end: r.end_time,
+      room: r.room, lecturer: r.lecturer, color: r.color, createdAt: r.created_at,
     }));
   return sanitize(st);
 }
@@ -205,7 +238,7 @@ export class SyncEngine {
     this.timers = {};
     this.stopped = false;
     // Optional features: false while the database has not been updated yet.
-    this.caps = { todos: true, language: true };
+    this.caps = { todos: true, classes: true, language: true, user_type: true };
     this.loadQueue();
     this._online = () => { this.retryMs = 2000; this.flush().then(() => this.schedulePull(100)); };
     this._offline = () => this.setStatus('offline');
@@ -232,9 +265,9 @@ export class SyncEngine {
 
   /** Ops that cannot be sent until the database is updated. */
   isBlocked(op) {
-    return op.table === 'todos' && !this.caps.todos;
+    return OPT_TABLES.includes(op.table) && !this.caps[op.table];
   }
-  needsDbUpdate() { return !this.caps.todos || !this.caps.language; }
+  needsDbUpdate() { return [...OPT_TABLES, ...OPT_COLS].some((k) => !this.caps[k]); }
 
   setStatus(status, error = '') {
     // Everything that could be sent was sent, but some changes wait for a database update.
@@ -255,41 +288,50 @@ export class SyncEngine {
   async fetchRows() {
     const c = this.client;
     const q = (t, order) => c.from(t).select('*').eq('user_id', this.userId).order(order);
-    const [res, todosRes] = await Promise.all([
+    const [res, optRes] = await Promise.all([
       Promise.all([
         q('profiles', 'user_id'), q('internships', 'user_id'), q('user_settings', 'user_id'),
         q('daily_entries', 'day'), q('custom_holidays', 'holiday_date'), q('disabled_holidays', 'holiday_key'),
       ]),
-      q('todos', 'created_at'),
+      Promise.all(OPT_TABLES.map((tb) => q(tb, 'created_at'))),
     ]);
     const err = res.find((r) => r.error)?.error;
     if (err) throw err;
     const [profiles, internships, user_settings, daily_entries, custom_holidays, disabled_holidays] = res.map((r) => r.data);
-    let todos = [];
-    const hadTodos = this.caps.todos;
-    if (todosRes.error) {
-      if (!isMissingTable(todosRes.error)) throw todosRes.error;
-      this.caps.todos = false; // keep local tasks queued until the table exists
-    } else {
-      this.caps.todos = true;
-      todos = todosRes.data;
-    }
-    if (user_settings && user_settings[0]) this.caps.language = 'language' in user_settings[0];
-    if (!hadTodos && this.caps.todos && this.queue.size) setTimeout(() => this.flush(), 0); // database was updated: upload waiting tasks
-    if (hadTodos !== this.caps.todos) this.emit();
-    return normalizeFetched({ profiles, internships, user_settings, daily_entries, custom_holidays, disabled_holidays, todos });
+    const before = JSON.stringify(this.caps);
+    const opt = {};
+    let unblocked = false;
+    OPT_TABLES.forEach((tb, i) => {
+      const r = optRes[i];
+      const had = this.caps[tb];
+      if (r.error) {
+        if (!isMissingTable(r.error)) throw r.error;
+        this.caps[tb] = false; // keep local rows queued until the table exists
+        opt[tb] = [];
+      } else {
+        this.caps[tb] = true;
+        opt[tb] = r.data;
+        if (!had) unblocked = true;
+      }
+    });
+    if (user_settings && user_settings[0]) for (const col of OPT_COLS) this.caps[col] = col in user_settings[0];
+    if (unblocked && this.queue.size) setTimeout(() => this.flush(), 0); // database was updated: upload what was waiting
+    if (before !== JSON.stringify(this.caps)) this.emit();
+    return normalizeFetched({ profiles, internships, user_settings, daily_entries, custom_holidays, disabled_holidays, ...opt });
   }
 
   /**
-   * A language chosen on this device but not (yet) stored in the account
-   * (new column, or the database was not updated) is kept instead of being
-   * reset by a download, and queued so the account gets it.
+   * A language / intern-or-student choice made on this device but not (yet)
+   * stored in the account (new column, or the database was not updated) is
+   * kept instead of being reset by a download, and queued so the account gets it.
    */
   keepLanguage(rows) {
-    const mine = this.baseline?.user_settings?.language;
-    if (!mine || !rows.user_settings || rows.user_settings.language) return rows;
-    rows.user_settings = { ...rows.user_settings, language: mine };
-    if (this.caps.language && !this.queue.has('user_settings')) {
+    if (!rows.user_settings) return rows;
+    const keep = OPT_COLS.filter((col) => this.baseline?.user_settings?.[col] && !rows.user_settings[col]);
+    if (!keep.length) return rows;
+    rows.user_settings = { ...rows.user_settings };
+    for (const col of keep) rows.user_settings[col] = this.baseline.user_settings[col];
+    if (keep.some((col) => this.caps[col]) && !this.queue.has('user_settings')) {
       this.queue.set('user_settings', { key: 'user_settings', table: 'user_settings', type: 'upsert', row: rows.user_settings, seq: ++this.version });
       this.saveQueue();
       clearTimeout(this.timers.flush);
@@ -366,14 +408,16 @@ export class SyncEngine {
           const conflict = KEYED[table]?.conflict || 'user_id';
           const body = ops.map((o) => {
             const row = { ...o.row, user_id: this.userId };
-            if (table === 'user_settings' && !this.caps.language) delete row.language;
+            if (table === 'user_settings') for (const col of OPT_COLS) if (!this.caps[col]) delete row[col];
             return row;
           });
           res = await this.client.from(table).upsert(body, { onConflict: conflict });
-          if (res.error && table === 'user_settings' && this.caps.language && isMissingColumn(res.error, 'language')) {
-            // Database not updated yet: save the other settings now, the language stays on this device.
-            this.caps.language = false;
-            body.forEach((r) => delete r.language);
+          for (let i = 0; i < OPT_COLS.length && res.error && table === 'user_settings'; i++) {
+            const col = OPT_COLS.find((c) => this.caps[c] && isMissingColumn(res.error, c));
+            if (!col) break;
+            // Database not updated yet: save the other settings now, this value stays on this device.
+            this.caps[col] = false;
+            body.forEach((r) => delete r[col]);
             res = await this.client.from(table).upsert(body, { onConflict: conflict });
           }
         } else {
@@ -381,8 +425,8 @@ export class SyncEngine {
         }
         if (res.error) {
           if (isNetworkError(res.error) || isAuthError(res.error)) throw res.error;
-          if (table === 'todos' && isMissingTable(res.error)) {
-            this.caps.todos = false; // keep them queued; uploaded after the database update
+          if (OPT_TABLES.includes(table) && isMissingTable(res.error)) {
+            this.caps[table] = false; // keep them queued; uploaded after the database update
             continue;
           }
           // Data rejected by the database (validation / policy): drop it so it cannot block the queue.

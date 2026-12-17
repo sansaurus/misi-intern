@@ -29,6 +29,7 @@ export const ICONS = {
   upload: svg(P('M12 20V9') + P('M7 14l5-5 5 5') + P('M5 4h14')),
   copy: svg('<rect x="8" y="8" width="12" height="12" rx="2"/>' + P('M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3')),
   note: svg(P('M5 4h14v12l-4 4H5z') + P('M15 20v-4h4') + P('M9 9h6M9 13h4')),
+  clock: svg('<circle cx="12" cy="12" r="8.5"/>' + P('M12 7.5V12l3 2')),
   leave: svg(P('M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.5-7 10-7 10z')),
 };
 
@@ -52,12 +53,12 @@ const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 
 let toastTimer;
-export function toast(msg) {
+export function toast(msg, ms = 2400) {
   const el = document.getElementById('toast');
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+  toastTimer = setTimeout(() => el.classList.remove('show'), ms);
 }
 
 /**

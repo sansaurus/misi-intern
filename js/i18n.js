@@ -12,6 +12,9 @@ import { HOLIDAY_NAMES_EN } from './holidays-names-en.js';
 export const LANGS = ['ms', 'en'];
 export const LANG_PREF_KEY = 'internTracker.lang';
 let lang = 'ms';
+// 'student' switches internship wording to semester wording: a key "x" is then
+// read from "x@s" when that variant exists (e.g. "Internship Dates" -> "Semester Dates").
+let userType = 'intern';
 
 export function getLang() { return lang; }
 export function normLang(l) { return l === 'en' ? 'en' : l === 'ms' ? 'ms' : ''; }
@@ -23,6 +26,14 @@ export function setLang(l) {
   }
 }
 
+export function getUserType() { return userType; }
+export function setUserType(u) {
+  const next = u === 'student' ? 'student' : 'intern';
+  if (next === userType) return;
+  userType = next;
+  if (typeof document !== 'undefined') document.title = t('app.title');
+}
+
 /** Device preference (used before login and as a fallback). */
 export function readLangPref(storage = globalThis.localStorage) {
   try { return normLang(storage?.getItem(LANG_PREF_KEY)); } catch { return ''; }
@@ -32,7 +43,7 @@ export function writeLangPref(l, storage = globalThis.localStorage) {
 }
 
 export function t(key, vars = {}) {
-  const entry = S[key];
+  const entry = (userType === 'student' && S[key + '@s']) || S[key];
   if (!entry) return key;
   const v = entry[lang === 'en' ? 1 : 0];
   if (typeof v === 'function') return String(v(vars)); // builds its own text; user values are never re-scanned
@@ -94,7 +105,7 @@ const S = {
   'sync.pending': ['{n} menunggu', '{n} pending'],
   'sync.last': ['Terakhir disegerak {time}', 'Last synced {time}'],
   'sync.sessionEnded': ['Sesi tamat. Sila log masuk semula.', 'Session expired. Please log in again.'],
-  'sync.dbUpdate': ['Pangkalan data perlu dikemas kini untuk menyimpan tugasan di awan.', 'The database needs an update to save tasks in the cloud.'],
+  'sync.dbUpdate': ['Pangkalan data perlu dikemas kini untuk menyimpan semua data di awan.', 'The database needs an update to save everything in the cloud.'],
 
   // ---- auth ----
   'auth.email': ['E-mel', 'Email'],
@@ -423,7 +434,7 @@ const S = {
   'acc.localMode': ['Anda sedang guna mod <b>peranti ini sahaja</b>. Log masuk atau daftar untuk menyimpan data di awan dan guna di telefon, tablet dan komputer lain. Data sedia ada boleh dipindahkan selepas log masuk.', "You're using <b>this device only</b> mode. Log in or register to save your data in the cloud and use it on your phone, tablet and other computers. Existing data can be moved after you log in."],
   'acc.loginRegister': ['Log Masuk / Daftar', 'Log In / Register'],
   'acc.notConfigured': ['Segerak awan belum dikonfigurasi untuk laman ini (tetapkan SUPABASE_URL dan SUPABASE_ANON_KEY – lihat README). Data disimpan dalam pelayar ini.', "Cloud sync isn't configured for this site (set SUPABASE_URL and SUPABASE_ANON_KEY – see the README). Data is saved in this browser."],
-  'acc.dbUpdate': ['⚠️ <b>Kemas kini pangkalan data diperlukan.</b> Tugasan anda disimpan pada peranti ini dan akan dimuat naik secara automatik selepas fail SQL <code>supabase/migrations/20261217000000_todos_language.sql</code> dijalankan dalam Supabase (SQL Editor).', '⚠️ <b>Database update needed.</b> Your tasks are kept on this device and will upload automatically once the SQL file <code>supabase/migrations/20261217000000_todos_language.sql</code> is run in Supabase (SQL Editor).'],
+  'acc.dbUpdate': ['⚠️ <b>Kemas kini pangkalan data diperlukan.</b> Sebahagian data (tugasan / jadual kelas / pilihan intern atau pelajar) disimpan pada peranti ini dan akan dimuat naik secara automatik selepas fail SQL terkini dalam folder <code>supabase/migrations</code> dijalankan dalam Supabase (SQL Editor).', '⚠️ <b>Database update needed.</b> Some data (tasks / class timetable / intern or student choice) is kept on this device and will upload automatically once the latest SQL files in the <code>supabase/migrations</code> folder are run in Supabase (SQL Editor).'],
   'acc.syncing': ['⏳ Menyegerak…', '⏳ Syncing…'],
   'acc.allSynced': ['☁️ Semua data disegerak', '☁️ All data synced'],
   'acc.notYet': ['📴 Belum dapat disegerak – akan cuba lagi', "📴 Couldn't sync yet – will retry"],
@@ -585,6 +596,171 @@ const S = {
   'todo.noDue': ['Tiada tarikh akhir', 'No due date'],
   'todo.count': [(v) => `${v.n} tugasan`, (v) => `${v.n} ${pl(v.n, 'task', 'tasks')}`],
   'todo.dbNotice': ['Tugasan disimpan pada peranti ini dahulu. Ia akan disegerak ke awan selepas pangkalan data dikemas kini (lihat Tetapan → Akaun).', "Tasks are kept on this device for now. They'll sync to the cloud once the database is updated (see Settings → Account)."],
+  // ===== Student (semester) mode: "@s" variants of internship wording =====
+  'app.title@s': ['Misi Semester – Penjejak Semester', 'Misi Semester – Semester Tracker'],
+  'app.tracker@s': ['Penjejak Semester', 'Semester Tracker'],
+  'hero.mission@s': [(v) => (v.name ? `Misi Semester ${v.name}!` : 'Misi Semester!'), (v) => (v.name ? `${v.name}${/s$/i.test(v.name) ? "'" : "'s"} Semester Mission!` : 'Semester Mission!')],
+  'hero.setDates@s': ['Tetapkan tarikh mula &amp; tamat semester untuk mula', 'Set your semester start &amp; end dates to begin'],
+  'auth.company@s': ['Nama Kolej / Universiti', 'College / University Name'],
+  'auth.companyPh@s': ['cth. Politeknik Ibrahim Sultan', 'e.g. Universiti Teknologi Malaysia'],
+  'auth.state@s': ['Negeri Tempat Belajar', 'State of Study'],
+  'auth.errCompany@s': ['Sila masukkan nama kolej / universiti.', 'Please enter the college / university name.'],
+  'val.tooLong@s': ['Tempoh semester terlalu panjang (maksimum 3 tahun).', 'The semester is too long (maximum 3 years).'],
+  'val.noWorkday@s': ['Sekurang-kurangnya satu hari kuliah diperlukan dalam seminggu.', 'At least one class day per week is required.'],
+  'val.noWorkingDays@s': ['Tiada hari kuliah dalam tempoh ini (semua hujung minggu / cuti umum).', 'There are no class days in this period (all weekends / public holidays).'],
+  'csv.title@s': ['Penjejak Semester', 'Semester Tracker'],
+  'csv.company@s': ['Kolej / Universiti', 'College / University'],
+  'csv.net@s': ['Hari Kuliah Bersih', 'Net Class Days'],
+  'csv.remaining@s': ['Baki Hari Kuliah', 'Class Days Left'],
+  'csv.hols@s': ['Cuti Umum (hari kuliah)', 'Public Holidays (on class days)'],
+  'csv.workday@s': ['Hari Kuliah', 'Class Day'],
+  'setup.bubble@s': ['Hanya dua perkara diperlukan: <u>tarikh mula</u> dan <u>tarikh tamat</u> semester. Semua yang lain dikira secara automatik.', 'Only two things are needed: your semester <u>start date</u> and <u>end date</u>. Everything else is calculated automatically.'],
+  'dates.preview@s': ['Pratonton: {cal} hari kalendar → {base} hari asal → {net} hari kuliah bersih ({hols} cuti umum).', 'Preview: {cal} calendar days → {base} base days → {net} net class days ({hols} public holidays).'],
+  'dash.progressAria@s': ['Progres semester', 'Semester progress'],
+  'dash.workWeeks@s': ['minggu kuliah', 'class weeks'],
+  'dash.calWeeksLeft@s': ['{n} minggu kalendar lagi · {d} hari kuliah/minggu', '{n} calendar weeks left · {d} class days/week'],
+  'dash.holsOnWork@s': ['Cuti umum (hari kuliah)', 'Public holidays (on class days)'],
+  'dash.netDays@s': ['Hari kuliah bersih', 'Net class days'],
+  'dash.workWeeksDiv@s': ['Minggu kuliah (÷{d})', 'Class weeks (÷{d})'],
+  'dash.startsOn@s': ['Semester bermula pada <b>{date}</b> ({n} hari lagi). Semoga berjaya! 🎌', 'Your semester starts on <b>{date}</b> ({n} days to go). Good luck! 🎌'],
+  'dash.endedOn@s': ['Tahniah! Semester telah tamat pada <b>{date}</b>. 🎉', 'Congratulations! Your semester ended on <b>{date}</b>. 🎉'],
+  'chk.help@s': ['Hari kuliah yang telah berlalu ditanda <b>selesai secara automatik</b>. Klik kotak untuk tukar (selesai ↔ tidak hadir), atau klik baris untuk Cuti/MC &amp; nota. Semua perubahan disimpan automatik.', 'Class days that have passed are marked <b>done automatically</b>. Click the box to switch (done ↔ absent), or click the row for Leave/MC &amp; notes. Every change is saved automatically.'],
+  'cal.outside@s': ['Di luar tempoh semester', 'Outside the semester'],
+  'cal.title@s': ['Kalendar Semester', 'Semester Calendar'],
+  'cal.setDates@s': ['Tetapkan tarikh semester di Tetapan untuk melihat hari kuliah anda.', 'Set your semester dates in Settings to see your class days.'],
+  'cal.nWork@s': ['{n} hari kuliah', '{n} class days'],
+  'hol.inPeriod@s': ['Dalam tempoh semester', 'In the semester'],
+  'hol.namePh@s': ['cth: Cuti Pertengahan Semester', 'e.g. Mid-Semester Break'],
+  'hol.period@s': ['Tempoh Semester', 'Semester'],
+  'hol.delMsg@s': ['Padam <b>{name}</b> ({date})? Tarikh ini akan dikira sebagai hari kuliah.', 'Delete <b>{name}</b> ({date})? This date will count as a class day.'],
+  'set.dates@s': ['Tarikh Semester', 'Semester Dates'],
+  'set.weekendHelp@s': ['Hari yang ditanda <b>tidak</b> dikira sebagai hari kuliah.', 'Ticked days are <b>not</b> counted as class days.'],
+  'dd.workday@s': ['Hari kuliah', 'Class day'],
+  'reset.progressHelp@s': ['Padam tanda manual, Cuti/MC &amp; nota. <b>Tarikh semester, nama pelajar &amp; kolej, negeri, cuti umum, jadual kelas dan senarai tugasan kekal.</b> Hari yang berlalu masih dikira automatik.', 'Clears manual marks, Leave/MC &amp; notes. <b>Semester dates, student &amp; college names, state, public holidays, your timetable and to-do list stay.</b> Past days are still counted automatically.'],
+  'reset.allHelp@s': ['Padam SEMUA termasuk tarikh semester, nama pelajar &amp; kolej, cuti tersuai, jadual kelas dan senarai tugasan', 'Erases EVERYTHING including semester dates, student &amp; college names, custom holidays, your timetable and to-do list'],
+  'reset.progressMsg@s': ['{n} rekod harian (tanda manual, Cuti/MC dan nota) akan dipadam. Tarikh semester, jadual kelas dan senarai tugasan anda <b>tidak</b> akan dipadam. Teruskan?', '{n} daily records (manual marks, Leave/MC and notes) will be deleted. Your semester dates, timetable and to-do list will <b>not</b> be deleted. Continue?'],
+  'reset.progressDone@s': ['Progres direset. Tarikh semester dikekalkan.', 'Progress reset. Semester dates kept.'],
+  'reset.allMsg@s': ['Semua data akan dipadam: tarikh semester, nama pelajar &amp; kolej, rekod harian, nota, cuti tersuai, jadual kelas, senarai tugasan dan tetapan{cloud}. Tindakan ini tidak boleh dibatalkan.', 'All data will be deleted: semester dates, student &amp; college names, daily records, notes, custom holidays, timetable, to-do list and settings{cloud}. This cannot be undone.'],
+  'csv.needDates@s': ['Tetapkan tarikh semester dahulu.', 'Set your semester dates first.'],
+  'mig.intro@s': ['Pelayar ini ada data yang disimpan sebelum anda log masuk:', 'This browser has data saved before you logged in:'],
+  'mig.replaceMsg@s': ['Data di awan (dan di semua peranti lain yang log masuk ke akaun ini) akan <b>digantikan</b> dengan data pelayar ini.', 'The data in the cloud (and on every other device logged in to this account) will be <b>replaced</b> with this browser\'s data.'],
+  'todo.emptyText@s': ['Tekan "Tambah Tugasan Baharu" untuk merancang assignment, ulang kaji, projek dan aktiviti kolej anda.', 'Tap "Add New Task" to plan your assignments, revision, projects and college activities.'],
+  'todo.c.work@s': ['Kuliah', 'Class'],
+
+  // ---- intern / student choice ----
+  'type.title': ['Saya Seorang…', 'I Am…'],
+  'type.intern': ['Pelatih Industri', 'Intern'],
+  'type.student': ['Pelajar Kolej / Universiti', 'College / Uni Student'],
+  'type.internHelp': ['Jejak latihan industri: tarikh mula &amp; tamat latihan.', 'Track your internship: start &amp; end dates.'],
+  'type.studentHelp': ['Jejak semester: tarikh mula &amp; tamat semester, serta jadual kelas dengan peringatan.', 'Track your semester: start &amp; end dates, plus a class timetable with reminders.'],
+  'type.toStudent': ['🎓 Mod pelajar dihidupkan – tab Jadual Kelas ditambah', '🎓 Student mode on – Timetable tab added'],
+  'type.toIntern': ['💼 Mod pelatih industri dihidupkan', '💼 Intern mode on'],
+  'type.note': ['Tukar bila-bila masa. Data anda (tarikh, rekod harian, tugasan, jadual) tidak dipadam.', 'Change any time. Your data (dates, daily records, tasks, timetable) is never deleted.'],
+
+  // ---- timetable ----
+  'tab.jadual': ['Jadual Kelas', 'Timetable'],
+  'tt.title': ['Jadual Kelas Saya', 'My Class Timetable'],
+  'tt.subtitle': ['Semua kelas anda, mudah dibaca. Jangan lewat lagi!', 'All your classes, easy to read. Never be late again!'],
+  'tt.add': ['Tambah Kelas', 'Add Class'],
+  'tt.emptyTitle': ['Jadual masih kosong!', 'Your timetable is empty!'],
+  'tt.emptyText': ['Masukkan kelas anda sekali sahaja untuk semester ini (lebih kurang 5 minit). Aplikasi akan susun jadual mesra mata dan ingatkan anda sebelum kelas bermula.', 'Enter your classes once for this semester (about 5 minutes). The app lays out an easy-to-read timetable and reminds you before each class starts.'],
+  'tt.week': ['Seminggu', 'Week'],
+  'tt.viewAria': ['Pilih hari', 'Choose a day'],
+  'tt.noClass': ['Tiada kelas pada hari {label}. Rehat! 😴', 'No classes on {label}. Rest day! 😴'],
+  'tt.todayOff': ['Hari ini cuti ({label}) – tiada kelas.', 'Today is a holiday ({label}) – no classes.'],
+  'tt.outside': ['Hari ini di luar tarikh semester – tiada kelas.', 'Today is outside the semester dates – no classes.'],
+  'tt.count': [(v) => `${v.n} kelas`, (v) => `${v.n} ${pl(v.n, 'class', 'classes')}`],
+  'tt.perWeek': [(v) => `${v.n} kelas seminggu`, (v) => `${v.n} ${pl(v.n, 'class', 'classes')} a week`],
+  'tt.today': ['Hari Ini', 'Today'],
+  'tt.now': ['Sedang berlangsung', 'Happening now'],
+  'tt.next': ['Seterusnya', 'Next'],
+  'tt.done': ['Selesai', 'Done'],
+  'tt.inMin': [(v) => (v.n >= 60 ? `dalam ${Math.floor(v.n / 60)} jam ${v.n % 60 ? `${v.n % 60} min` : ''}`.trim() : `dalam ${v.n} min`), (v) => (v.n >= 60 ? `in ${Math.floor(v.n / 60)} h ${v.n % 60 ? `${v.n % 60} min` : ''}`.trim() : `in ${v.n} min`)],
+  'tt.editAria': ['Ubah kelas {title}', 'Edit class {title}'],
+  'tt.delAria': ['Padam kelas {title}', 'Delete class {title}'],
+  'tt.k.lecture': ['Kuliah', 'Lecture'],
+  'tt.k.tutorial': ['Tutorial', 'Tutorial'],
+  'tt.k.lab': ['Amali / Makmal', 'Lab / Practical'],
+  'tt.k.other': ['Lain-lain', 'Other'],
+  'tt.newTitle': ['Tambah Kelas', 'Add Class'],
+  'tt.editTitle': ['Ubah Kelas', 'Edit Class'],
+  'tt.fSubject': ['Nama Subjek', 'Subject Name'],
+  'tt.fSubjectPh': ['cth. Pengaturcaraan Web', 'e.g. Web Programming'],
+  'tt.fCode': ['Kod Subjek', 'Subject Code'],
+  'tt.fCodePh': ['cth. DFP40203', 'e.g. CSC2104'],
+  'tt.fKind': ['Jenis Kelas', 'Class Type'],
+  'tt.fDay': ['Hari', 'Day'],
+  'tt.fStart': ['Mula', 'Starts'],
+  'tt.fEnd': ['Tamat', 'Ends'],
+  'tt.fRoom': ['Bilik / Lokasi', 'Room / Place'],
+  'tt.fRoomPh': ['cth. Makmal Komputer 2', 'e.g. Computer Lab 2'],
+  'tt.fLecturer': ['Pensyarah', 'Lecturer'],
+  'tt.fLecturerPh': ['cth. Puan Aminah', 'e.g. Dr. Lim'],
+  'tt.fColor': ['Warna', 'Colour'],
+  'tt.optional': ['(pilihan)', '(optional)'],
+  'tt.alsoHelp': ['Kelas yang sama pada beberapa hari? Tanda semua hari – satu kelas dibuat untuk setiap hari.', 'Same class on several days? Tick every day – one class is created for each day.'],
+  'tt.errSubject': ['Sila masukkan nama subjek.', 'Please enter the subject name.'],
+  'tt.errTime': ['Sila pilih masa mula dan tamat yang sah.', 'Please choose valid start and end times.'],
+  'tt.errOrder': ['Masa tamat mesti selepas masa mula.', 'The end time must be after the start time.'],
+  'tt.overlap': ['⚠️ Bertindih dengan: {title}. Anda masih boleh simpan.', '⚠️ Overlaps with: {title}. You can still save.'],
+  'tt.save': ['Simpan Kelas', 'Save Class'],
+  'tt.added': [(v) => (v.n > 1 ? `✔ ${v.n} kelas ditambah` : '✔ Kelas ditambah'), (v) => (v.n > 1 ? `✔ ${v.n} classes added` : '✔ Class added')],
+  'tt.updated': ['✔ Kelas dikemas kini', '✔ Class updated'],
+  'tt.delTitle': ['Padam kelas?', 'Delete class?'],
+  'tt.delMsg': ['Padam <b>{title}</b> ({label})? Tindakan ini tidak boleh dibatalkan.', 'Delete <b>{title}</b> ({label})? This cannot be undone.'],
+  'tt.deleted': ['Kelas dipadam', 'Class deleted'],
+  'tt.dbNotice': ['Jadual disimpan pada peranti ini dahulu. Ia akan disegerak ke awan selepas pangkalan data dikemas kini (lihat Tetapan → Akaun).', "Your timetable is kept on this device for now. It'll sync to the cloud once the database is updated (see Settings → Account)."],
+  'tt.dashTitle': ['Kelas Hari Ini · {label}', "Today's Classes · {label}"],
+  'tt.dashNone': ['Tiada kelas hari ini. Rehat atau ulang kaji! 📚', 'No classes today. Rest or revise! 📚'],
+  'tt.dashAllDone': ['Semua kelas hari ini sudah selesai. Syabas! 🎉', "All of today's classes are done. Well done! 🎉"],
+  'tt.dashEmpty': ['Masukkan jadual kelas anda untuk lihat kelas hari ini di sini dan dapat peringatan.', "Add your class timetable to see today's classes here and get reminders."],
+  'tt.dashOpen': ['Lihat jadual penuh', 'See full timetable'],
+  'tt.dashSetup': ['Masukkan Jadual', 'Add Timetable'],
+
+  // ---- timetable photo (this device only) ----
+  'ph.title': ['Gambar Jadual Asal', 'Original Timetable Photo'],
+  'ph.help': ['Simpan gambar / tangkapan skrin jadual daripada kolej untuk rujukan. Ada PDF? Ambil tangkapan skrin dan muat naik gambar itu.', 'Keep a photo / screenshot of the timetable from your college for reference. Got a PDF? Take a screenshot and upload that.'],
+  'ph.device': ['📱 Disimpan pada peranti ini sahaja (tidak dimuat naik ke awan).', '📱 Saved on this device only (not uploaded to the cloud).'],
+  'ph.upload': ['Muat Naik Gambar', 'Upload Photo'],
+  'ph.replace': ['Tukar Gambar', 'Replace Photo'],
+  'ph.remove': ['Buang', 'Remove'],
+  'ph.view': ['Lihat gambar jadual (besarkan)', 'View timetable photo (enlarge)'],
+  'ph.saved': ['✔ Gambar jadual disimpan', '✔ Timetable photo saved'],
+  'ph.removed': ['Gambar jadual dibuang', 'Timetable photo removed'],
+  'ph.removeTitle': ['Buang gambar?', 'Remove photo?'],
+  'ph.removeMsg': ['Buang gambar jadual daripada peranti ini? Kelas yang anda masukkan tidak terjejas.', "Remove the timetable photo from this device? The classes you entered aren't affected."],
+  'ph.notImage': ['Sila pilih fail gambar (JPG / PNG / tangkapan skrin).', 'Please choose an image file (JPG / PNG / screenshot).'],
+  'ph.failed': ['Gambar tidak dapat disimpan pada peranti ini.', "The photo couldn't be saved on this device."],
+  'ph.openFull': ['Buka saiz penuh', 'Open full size'],
+
+  // ---- class reminders ----
+  'rem.title': ['Peringatan Kelas', 'Class Reminders'],
+  'rem.switch': ['Ingatkan saya sebelum kelas bermula', 'Remind me before each class starts'],
+  'rem.before': ['Berapa lama sebelum kelas', 'How long before class'],
+  'rem.min': [(v) => (v.n >= 60 ? '1 jam' : `${v.n} minit`), (v) => (v.n >= 60 ? '1 hour' : `${v.n} minutes`)],
+  'rem.test': ['Cuba Notifikasi', 'Test Notification'],
+  'rem.testTitle': ['🔔 Notifikasi berfungsi!', '🔔 Notifications work!'],
+  'rem.testBody': ['Beginilah peringatan kelas anda akan kelihatan.', 'This is how your class reminders will look.'],
+  'rem.on': ['🔔 Peringatan kelas dihidupkan', '🔔 Class reminders on'],
+  'rem.off': ['Peringatan kelas dimatikan', 'Class reminders off'],
+  'rem.granted': ['✅ Notifikasi dibenarkan pada peranti ini.', '✅ Notifications are allowed on this device.'],
+  'rem.denied': ['⛔ Notifikasi disekat untuk laman ini. Benarkan dalam tetapan pelayar / telefon (ikon 🔒 di bar alamat → Notifikasi → Benarkan). Sementara itu, peringatan hanya muncul dalam aplikasi.', '⛔ Notifications are blocked for this site. Allow them in your browser / phone settings (🔒 icon in the address bar → Notifications → Allow). Until then, reminders only appear inside the app.'],
+  'rem.unsupported': ['ℹ️ Pelayar ini tidak menyokong notifikasi. Di iPhone, pasang aplikasi ke Skrin Utama dahulu (iOS 16.4 ke atas), atau gunakan "Tambah ke Kalendar Telefon" di bawah.', 'ℹ️ This browser does not support notifications. On iPhone, install the app to your Home Screen first (iOS 16.4 or newer), or use "Add to Phone Calendar" below.'],
+  'rem.limit': ['Notifikasi aplikasi web muncul semasa aplikasi dibuka atau baru digunakan. Untuk peringatan yang <b>pasti</b> berbunyi walaupun aplikasi ditutup atau telefon dikunci, tambah jadual ke kalendar telefon anda:', 'Web app notifications appear while the app is open or was used recently. For reminders that <b>always</b> ring, even when the app is closed or the phone is locked, add your timetable to your phone calendar:'],
+  'rem.ics': ['Tambah ke Kalendar Telefon (.ics)', 'Add to Phone Calendar (.ics)'],
+  'rem.icsHelp': ['<b>iPhone:</b> buka fail → "Tambah Semua". <b>Android:</b> buka fail dengan aplikasi Kalendar (cth. Samsung Calendar). <b>Google Calendar:</b> calendar.google.com → Tetapan → Import. Kelas berulang setiap minggu hingga hujung semester, cuti umum dilangkau, dengan penggera {n} minit sebelum. Jika jadual berubah, padam kalendar lama dan tambah semula.', '<b>iPhone:</b> open the file → "Add All". <b>Android:</b> open the file with your Calendar app (e.g. Samsung Calendar). <b>Google Calendar:</b> calendar.google.com → Settings → Import. Classes repeat weekly until the end of the semester, public holidays are skipped, with an alarm {n} minutes before. If your timetable changes, delete the old calendar events and add it again.'],
+  'rem.icsNeedDates': ['Tetapkan tarikh semester dahulu (Tetapan) untuk eksport ke kalendar.', 'Set your semester dates first (Settings) to export to a calendar.'],
+  'rem.icsDone': [(v) => `📅 ${v.n} kelas berulang dieksport – buka fail untuk tambah ke kalendar`, (v) => `📅 ${v.n} repeating ${pl(v.n, 'class', 'classes')} exported – open the file to add them to your calendar`],
+  'rem.calName': ['Jadual Kelas', 'Class Timetable'],
+  'rem.notifTitle': [(v) => `📚 ${v.title} ${v.n <= 0 ? 'bermula sekarang' : `dalam ${v.n} minit`}`, (v) => `📚 ${v.title} ${v.n <= 0 ? 'starts now' : `in ${v.n} min`}`],
+  'rem.notifBody': ['{time}{label}', '{time}{label}'],
+  'rem.blockedToast': ['Notifikasi disekat – peringatan hanya dalam aplikasi', 'Notifications blocked – reminders only inside the app'],
+
+  // ---- holiday ranges (e.g. semester break) ----
+  'hol.until': ['Hingga', 'Until'],
+  'hol.rangeHint': ['Cuti beberapa hari (cth. cuti pertengahan semester / cuti perayaan)? Isi juga tarikh "Hingga". Hujung minggu dilangkau.', 'A break of several days (e.g. mid-semester break / festive leave)? Also fill in the "Until" date. Weekends are skipped.'],
+  'hol.errRange': ['Tarikh "Hingga" mesti selepas tarikh mula (maksimum 60 hari).', 'The "Until" date must be after the start date (60 days at most).'],
+  'hol.addedRange': [(v) => `✔ ${v.name}: ${v.n} hari ditambah`, (v) => `✔ ${v.name}: ${v.n} ${pl(v.n, 'day', 'days')} added`],
 };
 
 /** For tests: every key with both languages present. */

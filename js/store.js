@@ -1,6 +1,7 @@
 // Persistence layer. Without an account everything lives in one localStorage
 // key (STORAGE_KEY). With a cloud account, Supabase is the source of truth and
 // localStorage only keeps a per-user offline cache (userCacheKey).
+import { sanitizeClass } from './timetable.js';
 export const STORAGE_KEY = 'internTracker.v1';
 export const userCacheKey = (userId) => `internTracker.v1.user.${userId}`;
 
@@ -19,6 +20,7 @@ export function defaultState() {
       studentName: DEFAULT_STUDENT,
       company: DEFAULT_COMPANY,
       language: '', // '' = not chosen yet (device preference / Bahasa Melayu is used)
+      userType: '', // 'intern' (internship) | 'student' (college / university semester); '' = never chosen (works as intern)
     },
     holidays: {
       custom: [], // [{ id, date, name }]
@@ -26,6 +28,7 @@ export function defaultState() {
     },
     days: {}, // date -> { status?: 'done'|'undone'|'leave', note?: string }
     todos: [], // [{ id, title, description, due, priority, category, done, completedAt, createdAt }]
+    classes: [], // timetable: [{ id, subject, code, kind, day, start, end, room, lecturer, color, createdAt }]
     ui: { tab: 'dashboard' },
   };
 }
@@ -64,6 +67,8 @@ export function sanitize(raw) {
   if (!st.days || typeof st.days !== 'object' || Array.isArray(st.days)) st.days = {};
   st.settings.language = st.settings.language === 'en' || st.settings.language === 'ms' ? st.settings.language : '';
   st.todos = Array.isArray(st.todos) ? st.todos.map(sanitizeTodo).filter(Boolean) : [];
+  st.settings.userType = ['intern', 'student'].includes(st.settings.userType) ? st.settings.userType : '';
+  st.classes = Array.isArray(st.classes) ? st.classes.map(sanitizeClass).filter(Boolean) : [];
   return st;
 }
 
@@ -127,7 +132,7 @@ export function save(state, storage = globalThis.localStorage, key = STORAGE_KEY
 /** True when the user has entered anything worth keeping (used by the cloud migration). */
 export function hasUserData(state) {
   const s = state.settings;
-  return !!(s.startDate || s.endDate || Object.keys(state.days).length || state.holidays.custom.length || state.holidays.disabled.length || (state.todos || []).length
+  return !!(s.startDate || s.endDate || Object.keys(state.days).length || state.holidays.custom.length || state.holidays.disabled.length || (state.todos || []).length || (state.classes || []).length
     || (s.studentName && s.studentName !== DEFAULT_STUDENT) || (s.company && s.company.toLowerCase() !== DEFAULT_COMPANY.toLowerCase()));
 }
 
@@ -136,10 +141,11 @@ export function resetProgress(state) {
   return { ...state, days: {} };
 }
 
-/** Wipe everything (dates, names, tasks...). The interface language is kept. */
+/** Wipe everything (dates, names, tasks, timetable...). The interface language and intern / student choice are kept. */
 export function resetAll(state) {
   const fresh = defaultState();
   if (state?.settings?.language) fresh.settings.language = state.settings.language;
+  if (state?.settings?.userType) fresh.settings.userType = state.settings.userType;
   return fresh;
 }
 

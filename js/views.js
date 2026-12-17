@@ -5,12 +5,14 @@ import { ICONS, AVATAR, esc } from './ui.js';
 import { MILESTONES, dayStateLabel, STATUS } from './calc.js';
 import { STATES, builtinYears } from './holidays.js';
 import { t, getLang, holidayName, stateName } from './i18n.js';
+import { CLASS_KINDS, CLASS_COLORS, REMINDER_CHOICES, classesOn, shownDays, gridRange, toMin, todaysClasses, isClassDate } from './timetable.js';
 import { groupTodos, todoStats, todoSection, sortTodos, FILTERS, SORTS } from './todos.js';
 import { PRIORITIES, CATEGORIES } from './store.js';
 import * as D from './dates.js';
 
 export const TABS = [
   { id: 'dashboard', icon: 'home' },
+  { id: 'jadual', icon: 'clock', student: true },
   { id: 'checklist', icon: 'list' },
   { id: 'kalendar', icon: 'calendar' },
   { id: 'cuti', icon: 'flag' },
@@ -112,6 +114,7 @@ export function authView(mode, opts = {}) {
     </form>`;
   } else if (mode === 'register') {
     form = `<form data-form="register" novalidate>
+      <div class="field"><span class="label">${t('type.title')}</span>${typePicker(opts.userType, 'data-reg-type')}<input type="hidden" name="userType" value="${opts.userType === 'student' ? 'student' : 'intern'}"></div>
       <div class="field"><label for="auth-student">${t('auth.student')}</label><input class="input" type="text" id="auth-student" name="studentName" autocomplete="name" maxlength="60" required placeholder="${t('auth.studentPh')}" value="${esc(opts.studentName || '')}"></div>
       <div class="field"><label for="auth-company">${t('auth.company')}</label><input class="input" type="text" id="auth-company" name="company" autocomplete="organization" maxlength="100" required placeholder="${t('auth.companyPh')}" value="${esc(opts.company || '')}"></div>
       <div class="field"><label for="auth-state">${t('auth.state')}</label><select class="input" id="auth-state" name="stateCode" required>${STATES.map((st) => `<option value="${st.code}" ${st.code === (opts.stateCode || 'JHR') ? 'selected' : ''}>${esc(stateName(st))}</option>`).join('')}</select>
@@ -150,8 +153,9 @@ export function loadingView(text = t('auth.loadingCloud')) {
   return `<div class="view"><section class="card empty"><div class="spinner" aria-hidden="true"></div><p>${esc(text)}</p></section></div>`;
 }
 
-export function tabsView(active) {
-  return `<div class="tabs-inner">${TABS.map(
+export function tabsView(active, student = false) {
+  const tabs = TABS.filter((tb) => student || !tb.student);
+  return `<div class="tabs-inner n${tabs.length}">${tabs.map(
     (tb) => `<button type="button" class="tab" data-tab="${tb.id}" ${tb.id === active ? 'aria-current="page"' : ''}>${ICONS[tb.icon]}<span>${t('tab.' + tb.id)}</span></button>`
   ).join('')}</div>`;
 }
@@ -162,9 +166,18 @@ export function setupView(ctx) {
   const errs = s.startDate || s.endDate ? ctx.result.errors : [];
   return `<section class="card setup view">
     <h3>${t('setup.title')}</h3>
+    <div class="label" style="margin-bottom:8px">${t('type.title')}</div>
+    ${typePicker(s.userType)}
     <div class="bubble">${t('setup.bubble')}</div>
     ${datesForm(s, errs, 'setup')}
   </section>`;
+}
+
+/** Intern / student choice (setup, settings and register form). */
+export function typePicker(cur, attr = 'data-user-type') {
+  const isStudent = cur === 'student';
+  const b = (v, icon, on) => `<button type="button" class="opt type-opt" ${attr}="${v}" aria-pressed="${on}"><span class="type-ico" aria-hidden="true">${icon}</span><span>${t('type.' + v)}</span></button>`;
+  return `<div class="opt-grid type-opts" role="group" aria-label="${t('type.title')}">${b('intern', '💼', !isStudent)}${b('student', '🎓', isStudent)}</div>`;
 }
 
 function datesForm(s, errors, id) {
@@ -236,6 +249,7 @@ export function dashboardView(ctx) {
     </article>
   </section>
 
+  ${state.settings.userType === 'student' ? todayClassesCard(ctx) : ''}
   <div class="grid2">
     <section class="card dash-todos" id="dash-todos">
       ${dashTodos(state.todos || [], ctx.today)}
@@ -492,10 +506,12 @@ export function holidaysView(ctx) {
         <h3>${t('hol.addOwn')}</h3>
         <form data-form="add-holiday" class="row" novalidate>
           <div class="field"><label for="hol-date">${t('hol.date')}</label><input class="input" type="date" id="hol-date" name="date" required></div>
+          <div class="field"><label for="hol-until">${t('hol.until')} <span class="muted small">${t('tt.optional')}</span></label><input class="input" type="date" id="hol-until" name="until"></div>
           <div class="field"><label for="hol-name">${t('hol.name')}</label><input class="input" id="hol-name" name="name" maxlength="80" placeholder="${t('hol.namePh')}" required></div>
           <button type="submit" class="btn btn-sm btn-yellow" style="margin-bottom:14px">${ICONS.plus} ${t('hol.add')}</button>
         </form>
         <div class="err-text" data-hol-error></div>
+        <p class="muted small" style="margin:6px 0 0;font-weight:700">${t('hol.rangeHint')}</p>
       </section>
     </div>
     <section class="card">
@@ -675,6 +691,11 @@ export function settingsView(ctx) {
   const l = getLang();
   return `<div class="view">
     <h2 class="section-title">${t('set.title')}</h2>
+    <section class="card" id="type-card">
+      <h3>${t('type.title')}</h3>
+      ${typePicker(s.userType)}
+      <p class="muted small" style="margin:0;font-weight:700">${s.userType === 'student' ? t('type.studentHelp') : t('type.internHelp')} ${t('type.note')}</p>
+    </section>
     <section class="card">
       <h3>${t('set.dates')}</h3>
       ${datesForm(s, errs, 'settings')}
@@ -799,3 +820,259 @@ export function dayDialogHTML(entry, rec, ctx) {
   </div>
   <div class="modal-foot"><button type="button" class="btn btn-sm btn-yellow" data-close>${t('common.done')}</button></div>`;
 }
+
+/* ---------------- Timetable (student mode) ---------------- */
+const KIND_ICON = { lecture: '🎤', tutorial: '✏️', lab: '🧪', other: '📘' };
+
+/** 14:05 -> "2:05 ptg" / "2:05 pm" (easy to read, no 24-hour clock). */
+export function fmtTime(hhmm) {
+  const m = toMin(hhmm);
+  if (Number.isNaN(m)) return '';
+  const h = Math.floor(m / 60), mm = String(m % 60).padStart(2, '0');
+  const h12 = h % 12 || 12;
+  if (getLang() === 'en') return `${h12}:${mm} ${h < 12 ? 'am' : 'pm'}`;
+  return `${h12}:${mm} ${h < 12 ? 'pg' : h < 14 ? 'tgh' : h < 19 ? 'ptg' : 'mlm'}`;
+}
+const fmtRange = (c) => `${fmtTime(c.start)} – ${fmtTime(c.end)}`;
+const classTitle = (c) => (c.code ? `${c.subject} (${c.code})` : c.subject);
+
+function statusBadge(st) {
+  if (st.status === 'now') return `<span class="tag red tt-status">● ${t('tt.now')}</span>`;
+  if (st.status === 'next') return `<span class="tag yellow tt-status">⏰ ${t('tt.next')}${st.minsToStart <= 180 ? ` · ${t('tt.inMin', { n: st.minsToStart })}` : ''}</span>`;
+  if (st.status === 'done') return `<span class="tag grey tt-status">✔ ${t('tt.done')}</span>`;
+  return '';
+}
+
+function classCard(c, st) {
+  const title = esc(classTitle(c));
+  return `<article class="cls-card c-${c.color} ${st ? 'is-' + st.status : ''}" data-class-id="${esc(c.id)}">
+    <div class="cls-time"><b>${fmtTime(c.start)}</b><span>${fmtTime(c.end)}</span></div>
+    <div class="cls-main">
+      <div class="cls-title">${esc(c.subject)}</div>
+      <div class="todo-meta">
+        ${c.code ? `<span class="tag outline">${esc(c.code)}</span>` : ''}
+        <span class="tag grey">${KIND_ICON[c.kind]} ${t('tt.k.' + c.kind)}</span>
+        ${c.room ? `<span class="tag outline">📍 ${esc(c.room)}</span>` : ''}
+        ${c.lecturer ? `<span class="tag outline">👤 ${esc(c.lecturer)}</span>` : ''}
+        ${st ? statusBadge(st) : ''}
+      </div>
+    </div>
+    <div class="todo-actions">
+      <button type="button" class="icon-btn" data-tt-edit="${esc(c.id)}" title="${t('common.edit')}" aria-label="${t('tt.editAria', { title })}">${ICONS.edit}</button>
+      <button type="button" class="icon-btn" data-tt-del="${esc(c.id)}" title="${t('common.delete')}" aria-label="${t('tt.delAria', { title })}">${ICONS.trash}</button>
+    </div>
+  </article>`;
+}
+
+/** Why there is no class today (holiday / break / outside the semester), or ''. */
+function offReason(ctx) {
+  const s = ctx.state.settings;
+  const opts = { startDate: ctx.result.valid ? s.startDate : '', endDate: ctx.result.valid ? s.endDate : '' };
+  if (!isClassDate(ctx.today, opts)) return t('tt.outside');
+  const names = ctx.hmap.get(ctx.today);
+  return names ? t('tt.todayOff', { label: hnames(names).join(', ') }) : '';
+}
+
+/** Options for timetable helpers: semester dates + holidays from the app context. */
+export function classDayOpts(ctx) {
+  const s = ctx.state.settings;
+  return { startDate: ctx.result.valid ? s.startDate : '', endDate: ctx.result.valid ? s.endDate : '', isOff: (d) => ctx.hmap.has(d) };
+}
+
+function todayClassesCard(ctx) {
+  const classes = ctx.state.classes;
+  const wd = D.weekday(ctx.today);
+  const head = `<div class="dash-todos-head"><h3>${t('tt.dashTitle', { label: D.dayName(wd) })}</h3>
+    ${classes.length ? `<button type="button" class="btn btn-sm" data-tab="jadual">${t('tt.dashOpen')} →</button>` : ''}</div>`;
+  let body;
+  if (!classes.length) {
+    body = `<div class="todo-empty-mini muted small">${t('tt.dashEmpty')}</div>
+      <button type="button" class="btn btn-sm btn-pink" data-tab="jadual" style="margin-top:12px">${ICONS.clock} ${t('tt.dashSetup')}</button>`;
+  } else {
+    const list = todaysClasses(classes, ctx.now, classDayOpts(ctx));
+    const off = classesOn(classes, wd).length ? offReason(ctx) : '';
+    if (off) body = `<div class="notice">${off}</div>`;
+    else if (!list.length) body = `<div class="todo-empty-mini muted small">${t('tt.dashNone')}</div>`;
+    else {
+      body = `<ul class="tt-today-list">${list.map((st) => `<li class="tt-today-row c-${st.cls.color} is-${st.status}">
+          <span class="tt-today-time">${fmtTime(st.cls.start)}<small>${fmtTime(st.cls.end)}</small></span>
+          <span class="tt-today-main"><b>${esc(st.cls.subject)}</b>${st.cls.code ? ` <span class="muted">${esc(st.cls.code)}</span>` : ''}${st.cls.room ? `<small>📍 ${esc(st.cls.room)}</small>` : ''}</span>
+          ${statusBadge(st)}
+        </li>`).join('')}</ul>`;
+      if (list.every((x) => x.status === 'done')) body += `<p class="muted small" style="margin:10px 0 0;font-weight:800">${t('tt.dashAllDone')}</p>`;
+    }
+  }
+  return `<section class="card tt-today" id="tt-today">${head}${body}</section>`;
+}
+
+/** Side-by-side lanes for overlapping classes on one day. */
+function lanes(dayClasses) {
+  const out = new Map();
+  let cluster = [], clusterEnd = -1;
+  const flush = () => {
+    const ends = [];
+    for (const c of cluster) {
+      let lane = ends.findIndex((e) => e <= toMin(c.start));
+      if (lane < 0) { lane = ends.length; ends.push(0); }
+      ends[lane] = toMin(c.end);
+      out.set(c.id, { lane });
+    }
+    for (const c of cluster) out.get(c.id).of = ends.length;
+    cluster = [];
+  };
+  for (const c of dayClasses) {
+    if (cluster.length && toMin(c.start) >= clusterEnd) flush();
+    cluster.push(c);
+    clusterEnd = Math.max(clusterEnd, toMin(c.end));
+  }
+  if (cluster.length) flush();
+  return out;
+}
+
+function weekGrid(ctx) {
+  const classes = ctx.state.classes;
+  const days = shownDays(classes);
+  const { from, to } = gridRange(classes);
+  const STEP = 5; // minutes per grid row
+  const rows = (to - from) / STEP;
+  const todayWd = D.weekday(ctx.today);
+  const row = (m) => 2 + Math.round((Math.min(Math.max(m, from), to) - from) / STEP);
+  let html = `<div class="tt-corner"></div>`;
+  days.forEach((d, i) => { html += `<div class="tt-dayhead ${d === todayWd ? 'is-today' : ''}" style="grid-column:${i + 2}">${D.dayShort(d)}</div>`; });
+  for (let h = from; h < to; h += 60) html += `<div class="tt-hour" style="grid-row:${row(h)} / span ${60 / STEP}">${fmtTime(`${String(h / 60).padStart(2, '0')}:00`)}</div>`;
+  days.forEach((d, i) => {
+    html += `<div class="tt-col ${d === todayWd ? 'is-today' : ''}" style="grid-column:${i + 2};grid-row:2 / span ${rows}"></div>`;
+    const list = classesOn(classes, d);
+    const lane = lanes(list);
+    for (const c of list) {
+      const { lane: l, of } = lane.get(c.id);
+      html += `<button type="button" class="tt-block c-${c.color}${toMin(c.end) - toMin(c.start) < 50 ? ' is-short' : ''}" data-tt-edit="${esc(c.id)}" aria-label="${esc(`${D.dayName(d)} ${fmtRange(c)} ${classTitle(c)}${c.room ? ', ' + c.room : ''}`)}"
+        style="grid-column:${i + 2};grid-row:${row(toMin(c.start))} / ${row(toMin(c.end))};--lane:${l};--lanes:${of}">
+        <b>${esc(c.code || c.subject)}</b><span>${fmtTime(c.start)}</span>${c.room ? `<span>📍 ${esc(c.room)}</span>` : ''}</button>`;
+    }
+  });
+  return `<div class="tt-grid-wrap"><div class="tt-grid" style="--days:${days.length};--rows:${rows}">${html}</div></div>`;
+}
+
+export function timetableView(ctx) {
+  const { state, ui } = ctx;
+  const classes = state.classes;
+  const todayWd = D.weekday(ctx.today);
+  const sel = ui.ttDay === 'week' ? 'week' : Number.isInteger(ui.ttDay) ? ui.ttDay : todayWd;
+  const days = shownDays(classes);
+  const hero = `<section class="card todo-hero tt-hero">
+      <div class="todo-hero-text">
+        <h2>${t('tt.title')}</h2>
+        <p>${t('tt.subtitle')}</p>
+        ${classes.length ? `<p class="muted small" style="margin-top:6px">${t('tt.perWeek', { n: classes.length })}</p>` : ''}
+      </div>
+      <button type="button" class="btn btn-pink todo-add-btn" data-action="tt-add">${ICONS.plus} ${t('tt.add')}</button>
+    </section>
+    ${ctx.sync?.dbUpdate ? `<div class="notice error">${t('tt.dbNotice')}</div>` : ''}`;
+
+  let board;
+  if (!classes.length) {
+    board = `<section class="card empty todo-empty">
+      <div class="todo-empty-art" aria-hidden="true">${AVATAR}</div>
+      <h3>${t('tt.emptyTitle')}</h3>
+      <p>${t('tt.emptyText')}</p>
+      <button type="button" class="btn btn-pink" data-action="tt-add">${ICONS.plus} ${t('tt.add')}</button>
+    </section>`;
+  } else {
+    const chip = (d) => {
+      const n = classesOn(classes, d).length;
+      return `<button type="button" class="chip tt-chip ${d === todayWd ? 'is-today' : ''}" data-tt-day="${d}" aria-pressed="${sel === d}">${D.dayShort(d)}${n ? ` <small>${n}</small>` : ''}</button>`;
+    };
+    let content;
+    if (sel === 'week') content = weekGrid(ctx);
+    else {
+      const list = classesOn(classes, sel);
+      const isToday = sel === todayWd;
+      const status = isToday ? new Map(todaysClasses(classes, ctx.now, classDayOpts(ctx)).map((x) => [x.cls.id, x])) : new Map();
+      const off = isToday && list.length ? offReason(ctx) : '';
+      content = `<div class="week-head"><h4>${D.dayName(sel)}${isToday ? ` · ${t('tt.today')}` : ''}</h4>${list.length ? `<span class="tag turq">${t('tt.count', { n: list.length })}</span>` : ''}</div>
+        ${off ? `<div class="notice">${off}</div>` : ''}
+        ${list.length ? `<div class="todo-list">${list.map((c) => classCard(c, off ? null : status.get(c.id))).join('')}</div>`
+          : `<div class="todo-empty-mini muted small">${t('tt.noClass', { label: D.dayName(sel) })}</div>`}`;
+    }
+    board = `<section class="card tt-board">
+      <div class="toolbar tt-days" role="group" aria-label="${t('tt.viewAria')}">${days.map(chip).join('')}<button type="button" class="chip" data-tt-day="week" aria-pressed="${sel === 'week'}">🗓️ ${t('tt.week')}</button></div>
+      ${content}
+    </section>`;
+  }
+
+  const rem = ctx.reminders;
+  const permText = rem.perm === 'unsupported' ? t('rem.unsupported') : rem.perm === 'denied' ? t('rem.denied') : rem.perm === 'granted' ? t('rem.granted') : '';
+  const datesOk = ctx.result.valid;
+  const reminders = `<section class="card" id="reminder-card">
+      <h3>🔔 ${t('rem.title')}</h3>
+      <label class="switch" style="margin-bottom:12px"><input type="checkbox" data-action="rem-toggle" ${rem.on ? 'checked' : ''}> ${t('rem.switch')}</label>
+      <div class="row">
+        <div class="field"><label for="rem-before">${t('rem.before')}</label>
+          <select class="input" id="rem-before" data-action="rem-before">${REMINDER_CHOICES.map((m) => `<option value="${m}" ${rem.before === m ? 'selected' : ''}>${t('rem.min', { n: m })}</option>`).join('')}</select></div>
+        <div class="field" style="flex:0 0 auto"><button type="button" class="btn btn-sm" data-action="rem-test" ${rem.perm === 'unsupported' ? 'disabled' : ''}>🔔 ${t('rem.test')}</button></div>
+      </div>
+      ${permText && rem.on ? `<div class="notice ${rem.perm === 'granted' ? 'ok' : rem.perm === 'denied' ? 'error' : ''}" data-rem-status>${permText}</div>` : ''}
+      <div class="tt-ics">
+        <p class="small" style="margin:0 0 10px;font-weight:700">${t('rem.limit')}</p>
+        <button type="button" class="btn btn-yellow btn-sm" data-action="tt-ics" ${datesOk && classes.length ? '' : 'disabled'}>📅 ${t('rem.ics')}</button>
+        <p class="muted small" style="margin:10px 0 0;font-weight:700">${datesOk ? t('rem.icsHelp', { n: rem.before }) : t('rem.icsNeedDates')}</p>
+      </div>
+    </section>`;
+
+  const photo = `<section class="card tt-photo" id="photo-card">
+      <h3>🖼️ ${t('ph.title')}</h3>
+      <p class="muted small" style="margin-top:0;font-weight:700">${t('ph.help')}</p>
+      ${ctx.photoUrl ? `<button type="button" class="tt-photo-btn" data-action="photo-view" aria-label="${t('ph.view')}"><img src="${ctx.photoUrl}" alt="${t('ph.title')}" data-tt-photo></button>` : ''}
+      <div class="toolbar" style="margin:12px 0 0">
+        <label class="btn btn-sm ${ctx.photoUrl ? '' : 'btn-yellow'}">${ICONS.upload} ${ctx.photoUrl ? t('ph.replace') : t('ph.upload')}<input type="file" accept="image/*" data-action="photo-file" hidden></label>
+        ${ctx.photoUrl ? `<button type="button" class="btn btn-sm" data-action="photo-remove">${ICONS.trash} ${t('ph.remove')}</button>` : ''}
+      </div>
+      <p class="muted small" style="margin:10px 0 0;font-weight:700">${t('ph.device')}</p>
+    </section>`;
+
+  return `<div class="view tt-view">
+    ${hero}
+    ${board}
+    <div class="grid2">${reminders}${photo}</div>
+  </div>`;
+}
+
+/** Add / edit class form (inside the shared modal). New classes can be created on several days at once. */
+export function classFormHTML(c, ctx) {
+  const isNew = !c;
+  const wd = D.weekday(ctx.today);
+  const v = c || { subject: '', code: '', kind: 'lecture', day: wd >= 1 && wd <= 5 ? wd : 1, start: '08:00', end: '10:00', room: '', lecturer: '', color: '' };
+  const subjects = [...new Set(ctx.state.classes.map((x) => x.subject))];
+  const opt = (list, cur, label) => list.map((x) => `<option value="${x}" ${x === cur ? 'selected' : ''}>${label(x)}</option>`).join('');
+  const dayField = isNew
+    ? `<div class="field"><span class="label">${t('tt.fDay')} <span class="req">*</span></span>
+        <div class="day-pills" data-days>${WEEK_ORDER.map((d) => `<label class="day-pill"><input type="checkbox" name="days" value="${d}" ${d === v.day ? 'checked' : ''}><span>${D.dayShort(d)}</span></label>`).join('')}</div>
+        <span class="muted small" style="font-weight:700">${t('tt.alsoHelp')}</span></div>`
+    : `<div class="field"><label for="cl-day">${t('tt.fDay')}</label><select class="input" id="cl-day" name="day">${opt(WEEK_ORDER, v.day, (d) => D.dayName(d))}</select></div>`;
+  return `<form class="modal-body" data-class-form novalidate>
+    <div class="field"><label for="cl-subject">${t('tt.fSubject')} <span class="req">*</span></label>
+      <input class="input" id="cl-subject" name="subject" maxlength="100" required autofocus list="cl-subjects" placeholder="${t('tt.fSubjectPh')}" value="${esc(v.subject)}" autocomplete="off">
+      <datalist id="cl-subjects">${subjects.map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist></div>
+    <div class="row">
+      <div class="field"><label for="cl-code">${t('tt.fCode')} <span class="muted small">${t('tt.optional')}</span></label><input class="input" id="cl-code" name="code" maxlength="30" placeholder="${t('tt.fCodePh')}" value="${esc(v.code)}" autocomplete="off"></div>
+      <div class="field"><label for="cl-kind">${t('tt.fKind')}</label><select class="input" id="cl-kind" name="kind">${opt(CLASS_KINDS, v.kind, (k) => `${KIND_ICON[k]} ${t('tt.k.' + k)}`)}</select></div>
+    </div>
+    ${dayField}
+    <div class="row">
+      <div class="field"><label for="cl-start">${t('tt.fStart')} <span class="req">*</span></label><input class="input" type="time" id="cl-start" name="start" step="300" required value="${esc(v.start)}"></div>
+      <div class="field"><label for="cl-end">${t('tt.fEnd')} <span class="req">*</span></label><input class="input" type="time" id="cl-end" name="end" step="300" required value="${esc(v.end)}"></div>
+    </div>
+    <div class="row">
+      <div class="field"><label for="cl-room">${t('tt.fRoom')} <span class="muted small">${t('tt.optional')}</span></label><input class="input" id="cl-room" name="room" maxlength="100" placeholder="${t('tt.fRoomPh')}" value="${esc(v.room)}" autocomplete="off"></div>
+      <div class="field"><label for="cl-lecturer">${t('tt.fLecturer')} <span class="muted small">${t('tt.optional')}</span></label><input class="input" id="cl-lecturer" name="lecturer" maxlength="100" placeholder="${t('tt.fLecturerPh')}" value="${esc(v.lecturer)}" autocomplete="off"></div>
+    </div>
+    <div class="field"><span class="label">${t('tt.fColor')}</span>
+      <div class="swatches" role="radiogroup" aria-label="${t('tt.fColor')}">${CLASS_COLORS.map((col) => `<label class="swatch c-${col}"><input type="radio" name="color" value="${col}" ${col === v.color ? 'checked' : ''} aria-label="${col}"><span></span></label>`).join('')}</div></div>
+    <div class="notice" data-overlap hidden></div>
+    <div class="err-text" data-err role="alert"></div>
+    <div class="modal-foot" style="padding:8px 0 0"><button type="button" class="btn btn-sm" data-close>${t('common.cancel')}</button><button type="submit" class="btn btn-sm btn-yellow">${ICONS.checkDark} ${t('tt.save')}</button></div>
+  </form>`;
+}
+
+export { fmtRange, classTitle };

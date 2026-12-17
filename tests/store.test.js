@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { load, save, resetProgress, resetAll, STORAGE_KEY } from '../js/store.js';
+import { load, save, resetProgress, resetAll, STORAGE_KEY, sanitize, hasUserData, defaultState } from '../js/store.js';
 
 function mem() { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) }; }
 
@@ -82,4 +82,26 @@ test('build refuses secret / service_role keys', async () => {
   assert.throws(() => checkPublicKey(jwt('service_role')), /service_role/);
   assert.doesNotThrow(() => checkPublicKey(jwt('anon')));
   assert.doesNotThrow(() => checkPublicKey('sb_publishable_abc'));
+});
+
+test('student mode: userType and timetable are sanitised, kept by reset progress, wiped by full reset', () => {
+  const old = sanitize({ settings: { startDate: '2026-11-30' } });
+  assert.equal(old.settings.userType, '', 'older data: never chosen (works as intern)');
+  assert.deepEqual(old.classes, []);
+  const st = sanitize({
+    settings: { userType: 'student' },
+    classes: [
+      { id: 'a', subject: 'Web', day: 3, start: '08:00', end: '10:00', color: 'pink' },
+      { id: 'b', subject: '', day: 3, start: '08:00', end: '10:00' }, // invalid: dropped
+      'junk',
+    ],
+  });
+  assert.equal(st.settings.userType, 'student');
+  assert.deepEqual(st.classes.map((c) => c.id), ['a']);
+  assert.equal(sanitize({ settings: { userType: 'teacher' } }).settings.userType, '');
+  assert.ok(hasUserData({ ...defaultState(), classes: st.classes }), 'a timetable alone is worth keeping');
+  assert.equal(resetProgress(st).classes.length, 1);
+  const wiped = resetAll(st);
+  assert.deepEqual(wiped.classes, []);
+  assert.equal(wiped.settings.userType, 'student', 'the intern / student choice is a preference: kept');
 });

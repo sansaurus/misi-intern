@@ -13,6 +13,7 @@
     "test:todo": "node tests/todo-lang-e2e.mjs",
     "test:rls": "node --test tests/rls.test.mjs",
     "test:cloud": "node tests/cloud-e2e.mjs",
+    "test:student": "node tests/student-e2e.mjs",
     "icons": "node scripts/make-icons.mjs"
   },
   "devDependencies": {

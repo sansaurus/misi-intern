@@ -65,8 +65,9 @@ async function mailLink(email, kind = 'signup') {
   throw new Error(`no ${kind} e-mail for ${email}`);
 }
 /** Register; if the project requires e-mail confirmation, click the link from the e-mail. */
-async function register(p, email, pw = PW, { confirm = true, student = 'Kasukabe', company = 'Tadika Futaba' } = {}) {
+async function register(p, email, pw = PW, { confirm = true, student = 'Kasukabe', company = 'Tadika Futaba', type = '' } = {}) {
   await p.click('[data-auth-mode="register"]');
+  if (type) await p.click(`[data-reg-type="${type}"]`);
   await p.fill('#auth-student', student);
   await p.fill('#auth-company', company);
   await p.fill('#auth-email', email);
@@ -81,6 +82,11 @@ async function register(p, email, pw = PW, { confirm = true, student = 'Kasukabe
   ]);
   if (outcome === 'confirm' && /pengesahan/.test(await p.textContent('[data-auth-msg]'))) {
     await p.goto(await mailLink(email, 'signup'));
+    // The e-mail link lands on the plain app address (no ?today=). Once the session
+    // is stored, reopen the test address so "today" stays fixed for the counts.
+    await p.waitForFunction(() => !!localStorage.getItem('internTracker.auth'), null, { timeout: 15000 });
+    await p.waitForSelector('#tabs:not([hidden]), #setup-form', { timeout: 15000 }).catch(() => {});
+    await p.goto(BASE);
   }
 }
 
@@ -360,6 +366,51 @@ await step('language syncs between devices and never touches the data', async ()
   assert.equal((await c.from('user_settings').select('language').single()).data.language, 'ms');
 });
 
+await step('student mode + class timetable sync between devices (add, edit, delete)', async () => {
+  const c = await api(U1);
+  await A.page.click('[data-tab="tetapan"]');
+  await A.page.click('[data-user-type="student"]');
+  await synced(A.page);
+  assert.equal((await c.from('user_settings').select('user_type').single()).data.user_type, 'student');
+  // the laptop switches to semester wording + gets the Timetable tab live
+  await B.page.waitForSelector('[data-tab="jadual"]', { timeout: 15000 });
+  assert.match(await B.page.textContent('#hero-title'), /Misi Semester/);
+  await B.page.click('[data-tab="jadual"]');
+  await B.page.click('[data-action="tt-add"]');
+  await B.page.fill('#cl-subject', 'Pengaturcaraan Web');
+  await B.page.fill('#cl-code', 'DFP40203');
+  await B.page.fill('#cl-start', '08:00');
+  await B.page.fill('#cl-end', '10:00');
+  await B.page.fill('#cl-room', 'DK 2');
+  await B.page.click('[data-class-form] button[type=submit]');
+  await B.page.waitForSelector('#modal', { state: 'hidden' });
+  await synced(B.page);
+  const rows = (await c.from('classes').select('subject,code,day_of_week,start_time,end_time,room')).data;
+  assert.deepEqual(rows, [{ subject: 'Pengaturcaraan Web', code: 'DFP40203', day_of_week: 3, start_time: '08:00', end_time: '10:00', room: 'DK 2' }]);
+  // phone gets it live, edits the room
+  await A.page.click('[data-tab="jadual"]');
+  await A.page.waitForSelector('.cls-card', { timeout: 15000 });
+  const id = await A.page.$eval('.cls-card', (e) => e.dataset.classId);
+  await A.page.click(`[data-tt-edit="${id}"]`);
+  await A.page.fill('#cl-room', 'Makmal 3');
+  await A.page.click('[data-class-form] button[type=submit]');
+  await A.page.waitForSelector('#modal', { state: 'hidden' });
+  await synced(A.page);
+  await B.page.waitForSelector('.cls-card:has-text("Makmal 3")', { timeout: 15000 });
+  // laptop deletes it
+  await B.page.click(`[data-tt-del="${id}"]`);
+  await B.page.click('#modal [data-ok]');
+  await synced(B.page);
+  await A.page.waitForSelector('.tt-view .todo-empty', { timeout: 15000 });
+  assert.deepEqual((await c.from('classes').select('id')).data, []);
+  // back to intern for the rest of the run
+  await A.page.click('[data-tab="tetapan"]');
+  await A.page.click('[data-user-type="intern"]');
+  await synced(A.page);
+  await B.page.waitForFunction(() => !document.querySelector('[data-tab="jadual"]'), null, { timeout: 15000 });
+  assert.equal((await c.from('user_settings').select('user_type').single()).data.user_type, 'intern');
+});
+
 await step('13. CSV export still works when signed in', async () => {
   await A.page.click('[data-tab="tetapan"]');
   const [dl] = await Promise.all([A.page.waitForEvent('download'), A.page.click('[data-action="export-csv"]')]);
@@ -412,14 +463,16 @@ await step('language + tasks come back after logout / login (account setting win
 });
 
 await step('7-8. second account is completely separate', async () => {
-  await register(A.page, U2);
+  await register(A.page, U2, PW, { type: 'student' });
   await A.page.waitForSelector('#setup-form', { timeout: 15000 });
-  assert.equal(await A.page.textContent('#hero-title'), "Misi Intern Kasukabe!", 'no data from the other account');
+  assert.equal(await A.page.textContent('#hero-title'), 'Misi Semester Kasukabe!', 'no data from the other account; registered as a student');
+  assert.ok(await A.page.$('[data-tab="jadual"]'), 'student chosen on the register form');
   await synced(A.page);
+  assert.equal((await (await api(U2)).from('user_settings').select('user_type').single()).data.user_type, 'student');
   const c2 = await api(U2);
   const c1 = await api(U1);
   const uid1 = (await c1.auth.getUser()).data.user.id;
-  for (const t of ['profiles', 'internships', 'user_settings', 'daily_entries', 'custom_holidays', 'disabled_holidays', 'todos']) {
+  for (const t of ['profiles', 'internships', 'user_settings', 'daily_entries', 'custom_holidays', 'disabled_holidays', 'todos', 'classes']) {
     assert.deepEqual((await c2.from(t).select('*').eq('user_id', uid1)).data, [], `${t} leaked to other user`);
   }
   // the new account sees an empty to-do list, not Ahmad's tasks

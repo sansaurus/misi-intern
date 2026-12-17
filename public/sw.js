@@ -44,3 +44,16 @@ self.addEventListener('fetch', (e) => {
     }),
   );
 });
+
+// Tapping a class reminder opens (or focuses) the app on the timetable.
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || './#jadual', self.registration.scope).href;
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const open = list.find((c) => c.url.startsWith(self.registration.scope));
+      if (open) return open.focus().then((c) => (c && 'navigate' in c ? c.navigate(url).catch(() => c) : c));
+      return self.clients.openWindow(url);
+    }),
+  );
+});

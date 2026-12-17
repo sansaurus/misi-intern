@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
-import { t, setLang, getLang, normLang, hasKey, I18N_KEYS, holidayName, stateName, readLangPref, writeLangPref, LANG_PREF_KEY } from '../js/i18n.js';
+import { t, setLang, getLang, normLang, hasKey, I18N_KEYS, holidayName, stateName, readLangPref, writeLangPref, LANG_PREF_KEY, setUserType, getUserType } from '../js/i18n.js';
+import { CLASS_KINDS } from '../js/timetable.js';
 import { BUILTIN_HOLIDAYS as BUILTIN } from '../js/holidays-data.js';
 import { HOLIDAY_NAMES_EN } from '../js/holidays-names-en.js';
 import { STATES } from '../js/holidays.js';
@@ -19,7 +20,8 @@ test('every key used in the source exists, in both languages, non-empty', async 
   }
   // keys built from a prefix + value
   const families = {
-    'tab.': ['dashboard', 'checklist', 'kalendar', 'cuti', 'tugasan', 'tetapan'],
+    'tab.': ['dashboard', 'jadual', 'checklist', 'kalendar', 'cuti', 'tugasan', 'tetapan'],
+    'tt.k.': CLASS_KINDS, 'type.': ['intern', 'student'],
     'todo.f.': FILTERS, 'todo.s.': SORTS, 'todo.sec.': SECTION_ORDER, 'todo.p.': PRIORITIES, 'todo.c.': CATEGORIES,
     'sync.': ['synced', 'syncing', 'offline', 'error', 'local'],
     'day.': ['done', 'missed', 'leave', 'today', 'upcoming', 'off'],
@@ -95,4 +97,29 @@ test('every official holiday and every state has an English name', () => {
   setLang('ms');
   assert.equal(holidayName('Hari Malaysia'), 'Hari Malaysia');
   assert.equal(stateName(STATES.find((s) => s.code === 'PNG')), 'Pulau Pinang');
+});
+
+test('student mode: semester wording replaces internship wording, everything else unchanged', () => {
+  const students = I18N_KEYS.filter((k) => k.endsWith('@s'));
+  assert.ok(students.length > 40, `${students.length} student variants`);
+  for (const k of students) assert.ok(hasKey(k.slice(0, -2)), `${k} has a base key`);
+  const both = (k, ms, en, vars) => { setLang('ms'); assert.equal(t(k, vars), ms, k); setLang('en'); assert.equal(t(k, vars), en, k); };
+  setUserType('student');
+  assert.equal(getUserType(), 'student');
+  both('hero.mission', 'Misi Semester Aisyah!', "Aisyah's Semester Mission!", { name: 'Aisyah' });
+  both('set.dates', 'Tarikh Semester', 'Semester Dates');
+  both('auth.company', 'Nama Kolej / Universiti', 'College / University Name');
+  both('dash.workWeeks', 'minggu kuliah', 'class weeks');
+  both('tab.tugasan', 'Senarai Tugasan', 'To-Do List'); // no variant: shared text
+  // no student text mentions the internship any more
+  for (const l of ['ms', 'en']) {
+    setLang(l);
+    for (const k of students) assert.doesNotMatch(t(k.slice(0, -2), { n: 1, name: 'X', d: 5, cal: 1, base: 1, net: 1, hols: 1, date: 'd', cloud: '' }), /latihan industri|intern(ship)?\b|syarikat|company/i, `${l}: ${k}`);
+  }
+  setUserType('intern');
+  both('hero.mission', 'Misi Intern Aisyah!', "Aisyah's Internship Mission!", { name: 'Aisyah' });
+  both('set.dates', 'Tarikh Latihan Industri', 'Internship Dates');
+  setUserType('');
+  assert.equal(getUserType(), 'intern', 'never chosen = intern');
+  setLang('ms');
 });

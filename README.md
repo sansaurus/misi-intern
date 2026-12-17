@@ -18,6 +18,7 @@ npm start            # http://localhost:5173  (rebuilds on save)
 npm test             # unit tests (calculations, storage, sync, to-do list, translations)
 npm run test:e2e     # browser tests in Chromium (start `npm start` first)
 npm run test:todo    # To-Do List + BM/EN switch in Chromium (start `npm start` first)
+npm run test:student # student mode, timetable, reminders in Chromium (start `npm start` first)
 ```
 
 Tip: add `?today=2027-03-01` to the URL to preview how the app will look on another date.
@@ -36,7 +37,7 @@ Each account can only see its own data. Row Level Security on every table enforc
 
 Short version:
 1. Create a project.
-2. Run `supabase/migrations/20261216000000_internship_tracker.sql` in the SQL Editor, then `supabase/migrations/20261217000000_todos_language.sql` (To-Do List + language). **Existing projects only need the second file.**
+2. Run `supabase/migrations/20261216000000_internship_tracker.sql` in the SQL Editor, then `supabase/migrations/20261217000000_todos_language.sql` (To-Do List + language), then `supabase/migrations/20261218000000_student_timetable.sql` (student mode + class timetable). **Existing projects only need the files they haven't run yet. Each file is safe to run twice.**
 3. Copy `.env.example` to `.env` and fill in `SUPABASE_URL` and `SUPABASE_ANON_KEY` (the public anon/publishable key, **never** the service_role key).
 4. Run `npm run build`.
 
@@ -45,6 +46,20 @@ Without `.env` the app works exactly as before, saving to this browser only. Whe
 Data from the old browser-only version is offered for migration after the first login. Cloud data is never overwritten without confirmation.
 
 The app is also a **PWA**: once it is served over HTTPS, it can be installed on Android, iOS and desktop, and its screens open offline.
+
+## Intern or college student
+
+On the first screen (and later in **Tetapan → Saya seorang… / I am a…**, or on the register page) you choose **Pelajar Latihan Industri / Intern** or **Pelajar Kolej / Universiti / College student**.
+
+- Both get every feature. For a student the wording changes: *semester start / end* instead of internship dates, *class days* instead of working days, "Misi Semester" in the banner, no company field.
+- Students also get a **Jadual Kelas / Timetable** page:
+  - Add classes by hand: subject, code, type (lecture / tutorial / lab / other), one or more days, start and end time, room, lecturer, colour. Same-subject classes fill in the details for you; clashes are warned about.
+  - **Day view** (cards) and **week view** (a colour grid like a printed timetable). Public holidays, semester breaks and dates outside the semester show "no class".
+  - A **"Kelas hari ini / Today's classes"** card on the dashboard: done, happening now, next (with "in 25 min").
+  - **Class reminders**: turn on notifications and choose 5–60 minutes before. Web notifications only fire while the app is open or was used recently (on iPhone, install the app to the Home Screen first, iOS 16.4+). For reminders that always ring, tap **Add to phone calendar (.ics)**: every class is added as a weekly event until the semester ends, with an alarm, and public holidays skipped.
+  - **Photo of your original timetable** for reference. It is kept **only on this device** (never uploaded).
+- Semester breaks: in **Cuti Umum**, add a holiday with an **Hingga / Until** date to block out a whole week (weekdays only, up to 60 days).
+- Switching between intern and student never deletes anything; the timetable is just hidden for interns.
 
 ## Sections
 
@@ -55,6 +70,7 @@ The app is also a **PWA**: once it is served over HTTPS, it can be installed on 
 | **Kalendar** | Month view: done, upcoming, public holidays, weekends, Cuti/MC, absent, today, and a dot for notes |
 | **Cuti Umum** | Pick a state (default Johor). Official national, state and replacement (cuti ganti) holidays. Add, edit, delete and restore holidays. Import a list for a new year (CSV/JSON) |
 | **Senarai Tugasan / To-Do List** | Your own tasks: title, description, optional due date, priority (Rendah/Sederhana/Tinggi), category. Stats (total, completed, pending, overdue), sections (overdue, today, upcoming, no date, completed), filters, search by title, sort (due date, priority, newest, A–Z), edit, delete with confirmation, clear completed. Tasks without a due date are never overdue |
+| **Jadual Kelas / Timetable** (students) | Classes by day or as a week grid, add/edit/delete, clash warning, reminders, .ics export, photo of the original timetable |
 | **Tetapan** | Start/end dates (validated, with a live preview), weekend days, count today, Student Name / Company (shown in the banner), account & sync, install app, CSV export, JSON backup/restore, Reset Progress / Full Reset |
 
 ## Bahasa Melayu / English
@@ -103,6 +119,9 @@ js/holidays-data.js   official holiday dataset (generated)
 js/holidays-names-en.js  English names of the official holidays (generated)
 js/i18n.js            BM / EN interface text, language switch helpers
 js/todos.js           To-Do List logic: sections, stats, filters, search, sort (no DOM)
+js/timetable.js       timetable logic: today's classes, clashes, reminder plan, .ics builder (no DOM)
+js/reminders.js       class reminder notifications (permission, timers, fired-once log)
+js/photo.js           timetable photo stored on the device (IndexedDB)
 js/store.js           local cache load/save/reset, v1 → v2 data migration
 js/cloud.js           Supabase client + auth (sign up / in / out / reset)
 js/sync.js            cloud sync engine (diff, offline queue, realtime)

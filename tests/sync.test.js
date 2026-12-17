@@ -148,13 +148,19 @@ function fakeClient(opts) {
       eq: () => api,
       order: async () => {
         if (table === 'todos' && opts.noTodos) return { data: null, error: missingTable };
+        if (table === 'classes' && opts.noClasses) return { data: null, error: { ...missingTable, message: "Could not find the table 'public.classes' in the schema cache" } };
         const rows = (db[table] || []).map((r) => ({ ...r }));
-        if (table === 'user_settings') rows.forEach((r) => { if (opts.noLanguage) delete r.language; else if (!('language' in r)) r.language = null; });
+        if (table === 'user_settings') rows.forEach((r) => {
+          if (opts.noLanguage) delete r.language; else if (!('language' in r)) r.language = null;
+          if (opts.noUserType) delete r.user_type; else if (!('user_type' in r)) r.user_type = null;
+        });
         return { data: rows, error: null };
       },
       upsert: async (rows, { onConflict }) => {
         if (table === 'todos' && opts.noTodos) return { error: missingTable };
+        if (table === 'classes' && opts.noClasses) return { error: missingTable };
         if (table === 'user_settings' && opts.noLanguage && rows.some((r) => 'language' in r)) return { error: missingCol };
+        if (table === 'user_settings' && opts.noUserType && rows.some((r) => 'user_type' in r)) return { error: { ...missingCol, message: "Could not find the 'user_type' column of 'user_settings' in the schema cache" } };
         const keys = onConflict.split(',');
         db[table] = db[table] || [];
         for (const r of rows) {
@@ -223,6 +229,79 @@ test('database not updated yet: tasks wait on the device, nothing is lost, then 
     await other.stop();
     assert.deepEqual(fresh.todos, st.todos);
     assert.equal(fresh.settings.language, 'en');
+  } finally {
+    await eng.stop();
+  }
+});
+
+/* ---------- student mode: timetable + intern / student choice ---------- */
+function withClasses() {
+  const st = withTodos();
+  st.settings.userType = 'student';
+  st.classes = [
+    { id: 'c1', subject: 'Web', code: 'DFP40203', kind: 'lab', day: 3, start: '08:00', end: '10:00', room: 'DK 2', lecturer: 'Puan A', color: 'pink', createdAt: '2026-12-01T00:00:00.000Z' },
+    { id: 'c2', subject: 'Matematik', code: '', kind: 'lecture', day: 1, start: '14:00', end: '15:30', room: '', lecturer: '', color: 'teal', createdAt: '2026-12-02T00:00:00.000Z' },
+  ];
+  return st;
+}
+
+test('classes + user_type: state -> rows -> state round trip', () => {
+  const st = withClasses();
+  const rows = stateToRows(st);
+  assert.equal(rows.user_settings.user_type, 'student');
+  assert.deepEqual(rows.classes.c1, { id: 'c1', subject: 'Web', code: 'DFP40203', kind: 'lab', day_of_week: 3, start_time: '08:00', end_time: '10:00', room: 'DK 2', lecturer: 'Puan A', color: 'pink', created_at: '2026-12-01T00:00:00.000Z' });
+  const back = rowsToState(rows);
+  assert.deepEqual(back.classes, st.classes);
+  assert.equal(back.settings.userType, 'student');
+  assert.ok(sameData(st, back));
+  // never chosen: null in the account, '' in the app (works as intern), no upload
+  const fresh = normalizeFetched({ user_settings: [{ state_code: 'JHR', weekend_days: [6, 0], count_today: false, language: 'ms', user_type: null }] });
+  assert.equal(rowsToState(fresh).settings.userType, '');
+  assert.deepEqual(stateToRows(rowsToState(fresh)).user_settings, fresh.user_settings, 'nothing to upload');
+  // Postgres "time" columns may come back with seconds: still the same data
+  const fetched = normalizeFetched({ classes: [{ ...rows.classes.c1, start_time: '08:00:00', end_time: '10:00:00', user_id: 'u', updated_at: 'x' }] });
+  assert.deepEqual(fetched.classes.c1, rows.classes.c1);
+  assert.ok(!isCloudEmpty({ ...normalizeFetched({}), classes: { a: {} } }), 'an account with only classes is not empty');
+});
+
+test('database without the timetable update: classes + student choice wait on the device, then upload', async () => {
+  const opts = { noClasses: true, noUserType: true };
+  const client = fakeClient(opts);
+  const statuses = [];
+  let remote = null;
+  const eng = new SyncEngine({ client, userId: 'user-2', storage: memStorage(), onStatus: (s) => statuses.push(s), onRemoteState: (s) => { remote = s; } });
+  try {
+    await eng.fetchRows();
+    assert.equal(eng.caps.classes, false);
+    assert.equal(eng.caps.todos, true, 'tasks are not affected');
+    eng.setBaseline(null);
+    const st = withClasses();
+    eng.track(st);
+    await eng.flush();
+    assert.equal(client.db.todos.length, 2, 'tasks uploaded');
+    assert.equal(client.db.classes, undefined);
+    assert.ok(!('user_type' in client.db.user_settings[0]));
+    assert.equal(client.db.user_settings[0].language, 'en', 'language still saved');
+    assert.equal(eng.caps.user_type, false);
+    assert.deepEqual(eng.pendingOps().map((o) => o.table), ['classes', 'classes']);
+    assert.equal(statuses.at(-1).dbUpdate, true);
+    await eng.pull();
+    assert.equal(remote.classes.length, 2, 'download keeps the local timetable');
+    assert.equal(remote.settings.userType, 'student', 'and the student choice');
+    // SQL update run
+    opts.noClasses = false;
+    opts.noUserType = false;
+    await eng.pull();
+    await wait(700);
+    assert.equal(client.db.classes.length, 2);
+    assert.equal(client.db.user_settings[0].user_type, 'student');
+    assert.equal(eng.pendingCount(), 0);
+    assert.equal(statuses.at(-1).dbUpdate, false);
+    const other = new SyncEngine({ client, userId: 'user-2', storage: memStorage(), onStatus: () => {}, onRemoteState: () => {} });
+    const fresh = rowsToState(await other.fetchRows());
+    await other.stop();
+    assert.deepEqual(fresh.classes, st.classes);
+    assert.equal(fresh.settings.userType, 'student');
   } finally {
     await eng.stop();
   }

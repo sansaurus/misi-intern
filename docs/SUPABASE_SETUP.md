@@ -78,20 +78,21 @@ The values are put into the built files in `dist/` at build time. After you chan
 1. In Supabase, open **SQL Editor** (left sidebar) → **New query**.
 2. Open the file `supabase/migrations/20261216000000_internship_tracker.sql` from this project in a text editor. Select all, copy, and paste it into the SQL Editor.
 3. Click **Run**. You should see *"Success. No rows returned"*.
-3b. Do the same with the second file, `supabase/migrations/20261217000000_todos_language.sql` (To-Do List + language). Always run the files in this order.
+3b. Do the same with the second file, `supabase/migrations/20261217000000_todos_language.sql` (To-Do List + language), and then the third, `supabase/migrations/20261218000000_student_timetable.sql` (intern/student choice + class timetable). Always run the files in this order. If you already ran the earlier ones, only run the new file.
    - Supabase may warn that the query contains destructive operations or changes permissions. That refers to the `revoke` lines, which **remove** access for logged-out visitors. Click **Run this query**.
    - If you get *"relation ... already exists"*, the script was already run. You don't need to run it again.
-4. Open **Table Editor**. You should see 8 tables:
+4. Open **Table Editor**. You should see 9 tables:
 
    | Table | Holds |
    |---|---|
    | `profiles` | student name, company name |
    | `internships` | start date, end date |
-   | `user_settings` | state, weekend days, "count today" option, interface language (`ms` / `en`) |
+   | `user_settings` | state, weekend days, "count today" option, interface language (`ms` / `en`), intern or student (`user_type`) |
    | `daily_entries` | per-day checklist status (done / absent / leave) and note |
    | `custom_holidays` | holidays you added or edited |
    | `disabled_holidays` | official holidays you removed |
    | `todos` | your To-Do List: title, description, due date (optional), priority, category, done / not done |
+| `classes` | students' class timetable: subject, code, type, day, start/end time, room, lecturer, colour |
    | `sync_cursor` | a change counter used to tell your other devices to refresh |
 
    Progress, remaining days and weeks are **not stored**. The app always recalculates them from the dates, so they can't go out of date. The official Malaysian holiday list is built into the app; only your own changes are stored.
@@ -102,7 +103,7 @@ The SQL file from step 5 already did this. Check it:
 
 1. Open **Authentication** → **Policies** (or **Database** → **Policies**).
 2. Every table should show **RLS enabled**, with these policies:
-   - `own rows: select`, `own rows: insert`, `own rows: update`, `own rows: delete` on the seven data tables (including `todos`)
+   - `own rows: select`, `own rows: insert`, `own rows: update`, `own rows: delete` on the eight data tables (including `todos` and `classes`)
    - only `own rows: select` on `sync_cursor` (the app can read it but never write it)
 
    Each policy says `(select auth.uid()) = user_id`: *a logged-in user can only see, add, change or delete rows that belong to their own account.*
@@ -111,7 +112,7 @@ The SQL file from step 5 already did this. Check it:
    - Rows can't be moved to another user.
    - Logged-out visitors (`anon`) have no access at all.
 
-   Your friend can have their own account on the same app, but they can never read, edit or delete your internship data or your tasks, and you can't touch theirs.
+   Your friend can have their own account on the same app, but they can never read, edit or delete your internship data, your tasks or your timetable, and you can't touch theirs.
 
 > If the dashboard ever shows a table with **"RLS disabled"** or *"Unrestricted"*, something went wrong. Run the SQL file again on a fresh project, or ask for help before using the app.
 
@@ -217,7 +218,8 @@ If you edit on two devices at the same time, the most recent change to the same 
 | Confirmation link opens the wrong page | Add the exact app address to **Redirect URLs** and **Site URL** (step 7.2) |
 | "Terlalu banyak cubaan." | Supabase email rate limit. Wait an hour or set up custom SMTP (step 7.3) |
 | Sync pill stays ⚠️ | Make sure the SQL in step 5 ran successfully and the project isn't paused |
-| "Kemas kini pangkalan data diperlukan" / "Database update needed" | Run `supabase/migrations/20261217000000_todos_language.sql` in the SQL Editor. Tasks waiting on your devices upload by themselves afterwards |
+| "Kemas kini pangkalan data diperlukan" / "Database update needed" | Run the newest SQL files you haven't run yet (`20261217000000_todos_language.sql`, `20261218000000_student_timetable.sql`) in the SQL Editor. Tasks, classes and the intern/student choice waiting on your devices upload by themselves afterwards |
+| Classes don't appear on my other device | Run `20261218000000_student_timetable.sql` (step 5). The timetable photo is never synced: it stays on the device where you added it |
 | Tasks don't appear on my other device | Same as above; also check both devices are logged in to the same account |
 | Build says the key is a service_role / secret key | You copied the wrong key. Use the publishable or anon public key |
 
@@ -238,7 +240,8 @@ Put the local `API_URL` and `ANON_KEY` into `.env`. Emails are caught by Mailpit
 | `npm test` | Calculations, storage, name migration, sync diff logic, to-do logic, translations, "database not updated yet" fallback |
 | `npm run test:e2e` | Original features in Chromium (start `npm start` first) |
 | `npm run test:todo` | To-Do List and the BM / EN switch in Chromium, incl. phone / tablet / desktop sizes |
+| `npm run test:student` | Student mode: timetable, clash warning, week grid, today's classes, reminders, semester break, .ics, photo, phone / tablet / desktop sizes |
 | `npm run test:rls` | Security: two users, cross-user read/write/delete blocked, fake user ids ignored |
-| `npm run test:cloud` | Full browser flow: register, confirm, login, sync between two devices (incl. tasks and language), offline, migration, logout, PWA (needs `npm run preview` with a cloud build) |
+| `npm run test:cloud` | Full browser flow: register, confirm, login, sync between two devices (incl. tasks, language, student mode and classes), offline, migration, logout, PWA (needs `npm run preview` with a cloud build) |
 
 `test:rls` and `test:cloud` need `SUPABASE_URL`, `SUPABASE_ANON_KEY` and, for creating test users, `SUPABASE_SERVICE_ROLE_KEY` in the **terminal environment**. Only do this against the **local** stack, never with your real project's service key, and never put that key in `.env`.

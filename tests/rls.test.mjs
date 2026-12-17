@@ -38,11 +38,12 @@ test('RLS: users can only see and change their own rows', { skip }, async (t) =>
   for (const [table, row] of [
     ['profiles', { student_name: 'Alice', company_name: 'ABC Sdn. Bhd.' }],
     ['internships', { start_date: '2026-11-30', end_date: '2027-04-16' }],
-    ['user_settings', { state_code: 'JHR', weekend_days: [6, 0], language: 'en' }],
+    ['user_settings', { state_code: 'JHR', weekend_days: [6, 0], language: 'en', user_type: 'student' }],
     ['daily_entries', { day: '2026-12-01', status: 'leave', note: 'rahsia Alice' }],
     ['custom_holidays', { id: 'h1', holiday_date: '2026-12-17', name: 'Cuti Syarikat' }],
     ['disabled_holidays', { holiday_key: '2026-12-25|Hari Krismas' }],
     ['todos', { id: 't1', title: 'Tugasan rahsia Alice', description: 'peribadi', due_date: '2026-12-18', priority: 'high', category: 'work' }],
+    ['classes', { id: 'k1', subject: 'Kelas rahsia Alice', code: 'DFP40203', kind: 'lab', day_of_week: 3, start_time: '08:00', end_time: '10:00', room: 'DK 2', lecturer: 'Puan A', color: 'pink' }],
   ]) {
     const { error } = await A.c.from(table).insert({ ...row, user_id: B.id });
     assert.ifError(error);
@@ -52,7 +53,7 @@ test('RLS: users can only see and change their own rows', { skip }, async (t) =>
   }
 
   await t.test('B cannot read A', async () => {
-    for (const table of ['profiles', 'internships', 'user_settings', 'daily_entries', 'custom_holidays', 'disabled_holidays', 'todos', 'sync_cursor']) {
+    for (const table of ['profiles', 'internships', 'user_settings', 'daily_entries', 'custom_holidays', 'disabled_holidays', 'todos', 'classes', 'sync_cursor']) {
       const { data, error } = await B.c.from(table).select('*').eq('user_id', A.id);
       assert.ifError(error);
       assert.deepEqual(data, [], `${table} leaked`);
@@ -88,6 +89,19 @@ test('RLS: users can only see and change their own rows', { skip }, async (t) =>
     // B cannot read A's language either
     assert.deepEqual((await B.c.from('user_settings').select('language').eq('user_id', A.id)).data, []);
     assert.equal((await A.c.from('user_settings').select('language').single()).data.language, 'en');
+  });
+
+  await t.test("timetable: B cannot read, edit or delete A's classes", async () => {
+    assert.deepEqual((await B.c.from('classes').select('*')).data, [], 'B sees no classes at all');
+    assert.deepEqual((await B.c.from('classes').update({ room: 'hacked' }).eq('user_id', A.id).select()).data, []);
+    assert.deepEqual((await B.c.from('classes').update({ room: 'hacked' }).eq('id', 'k1').select()).data, []);
+    assert.deepEqual((await B.c.from('classes').delete().eq('id', 'k1').select()).data, []);
+    assert.ifError((await B.c.from('classes').upsert({ user_id: A.id, id: 'k1', subject: 'Bob punya', day_of_week: 1, start_time: '09:00', end_time: '10:00' }, { onConflict: 'user_id,id' })).error);
+    const a = await A.c.from('classes').select('id,subject,room,user_id');
+    assert.deepEqual(a.data, [{ id: 'k1', subject: 'Kelas rahsia Alice', room: 'DK 2', user_id: A.id }], 'A class unchanged');
+    assert.deepEqual((await B.c.from('classes').select('id,subject,user_id')).data, [{ id: 'k1', subject: 'Bob punya', user_id: B.id }]);
+    assert.deepEqual((await B.c.from('user_settings').select('user_type').eq('user_id', A.id)).data, []);
+    assert.equal((await A.c.from('user_settings').select('user_type').single()).data.user_type, 'student');
   });
 
   await t.test('owner cannot be changed by update', async () => {
@@ -130,6 +144,20 @@ test('RLS: users can only see and change their own rows', { skip }, async (t) =>
     const before = (await A.c.from('sync_cursor').select('version').single()).data.version;
     await A.c.from('todos').update({ is_completed: true }).eq('id', 't6');
     assert.ok((await A.c.from('sync_cursor').select('version').single()).data.version > before, 'task changes notify other devices');
+    assert.ok((await A.c.from('user_settings').update({ user_type: 'teacher' }).eq('user_id', A.id)).error, 'only intern / student');
+    const cls = (x) => ({ id: x, subject: 'Web', day_of_week: 1, start_time: '08:00', end_time: '09:00' });
+    assert.ok((await A.c.from('classes').insert({ ...cls('k2'), subject: '  ' })).error, 'empty subject rejected');
+    assert.ok((await A.c.from('classes').insert({ ...cls('k3'), day_of_week: 7 })).error, 'bad day rejected');
+    assert.ok((await A.c.from('classes').insert({ ...cls('k4'), start_time: '8:00' })).error, 'bad time rejected');
+    assert.ok((await A.c.from('classes').insert({ ...cls('k5'), end_time: '07:00' })).error, 'end before start rejected');
+    assert.ok((await A.c.from('classes').insert({ ...cls('k6'), kind: 'party' })).error, 'bad type rejected');
+    assert.ok((await A.c.from('classes').insert({ ...cls('k7'), color: 'neon' })).error, 'bad colour rejected');
+    const k8 = await A.c.from('classes').insert(cls('k8')).select('kind,color,code,room').single();
+    assert.ifError(k8.error);
+    assert.deepEqual(k8.data, { kind: 'lecture', color: 'teal', code: '', room: '' });
+    const v = (await A.c.from('sync_cursor').select('version').single()).data.version;
+    await A.c.from('classes').update({ room: 'BK 1' }).eq('id', 'k8');
+    assert.ok((await A.c.from('sync_cursor').select('version').single()).data.version > v, 'class changes notify other devices');
   });
 
   if (SERVICE) {
@@ -139,6 +167,7 @@ test('RLS: users can only see and change their own rows', { skip }, async (t) =>
       const left = await admin.from('daily_entries').select('user_id').in('user_id', [A.id, B.id]);
       assert.deepEqual(left.data, []);
       assert.deepEqual((await admin.from('todos').select('user_id').in('user_id', [A.id, B.id])).data, []);
+      assert.deepEqual((await admin.from('classes').select('user_id').in('user_id', [A.id, B.id])).data, []);
     });
   }
 });

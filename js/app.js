@@ -4,7 +4,10 @@ import { computeProgress, validateSettings, buildCSV, dayStateLabel } from './ca
 import { STATES, effectiveHolidays, holidayMap, builtinForState, stateByCode, parseHolidayImport } from './holidays.js';
 import * as store from './store.js';
 import { toast, openModal, confirmDialog, downloadFile, copyText, countUp, esc } from './ui.js';
-import { t, setLang, getLang, normLang, readLangPref, writeLangPref, holidayName, stateName } from './i18n.js';
+import { t, setLang, getLang, normLang, readLangPref, writeLangPref, holidayName, stateName, setUserType } from './i18n.js';
+import { sanitizeClass, findOverlaps, suggestColor, buildICS, todaysClasses, isTime, toMin, CLASS_COLORS } from './timetable.js';
+import * as rem from './reminders.js';
+import * as photo from './photo.js';
 import * as V from './views.js';
 import * as cloud from './cloud.js';
 import { SyncEngine, isCloudEmpty, rowsToState, stateToRows, sameData } from './sync.js';
@@ -36,7 +39,11 @@ const ui = {
   todoFilter: 'all',
   todoSearch: '',
   todoSort: 'due',
+  ttDay: null, // timetable: weekday number, 'week', or null = today
 };
+const isStudent = () => state.settings.userType === 'student';
+// Timetable photo (this device only): object URL of the loaded picture.
+let photoInfo = { key: '', url: '', loading: false };
 let ctx = null;
 let prevNums = {};
 let lastToday = getToday();
@@ -49,6 +56,14 @@ function persist() {
   if (screen !== 'app') return;
   if (!store.save(state, localStorage, cacheKey())) toast(t('common.saveFailed'));
   if (mode === 'cloud' && sync) sync.track(state);
+}
+
+/** "Now" for the timetable: real time, or the ?today= date at the current time of day. */
+function getNow() {
+  const n = new Date();
+  if (!urlToday || !D.isValidISO(urlToday)) return n;
+  const [y, m, d] = urlToday.split('-').map(Number);
+  return new Date(y, m - 1, d, n.getHours(), n.getMinutes(), n.getSeconds());
 }
 
 function buildCtx() {
@@ -81,11 +96,15 @@ function buildCtx() {
     cloudEnabled: cloud.cloudEnabled,
     canInstall: !!installEvt,
     standalone: window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true,
+    now: getNow(),
+    reminders: { ...rem.readPrefs(), perm: rem.permission() },
+    photoUrl: photoInfo.key === currentPhotoKey() ? photoInfo.url : '',
   };
 }
 
 /* ---------- rendering ---------- */
 function render({ focusMain = false } = {}) {
+  setUserType(screen === 'app' ? state.settings.userType : authOpts.userType); // intern / semester wording
   ctx = buildCtx();
   $('#tabs').hidden = screen !== 'app';
   $('#tabs').setAttribute('aria-label', t('tab.nav'));
@@ -97,12 +116,15 @@ function render({ focusMain = false } = {}) {
   if (!ui.calMonth) ui.calMonth = defaultCalMonth();
   if (ui.holYear === 'range' && !ctx.result.valid) ui.holYear = String(D.parts(ctx.today).y);
   $('#hero').innerHTML = V.heroView(ctx);
-  $('#tabs').innerHTML = V.tabsView(ui.tab);
-  const view = { dashboard: V.dashboardView, checklist: V.checklistView, kalendar: V.calendarView, cuti: V.holidaysView, tugasan: V.todoView, tetapan: V.settingsView }[ui.tab] || V.dashboardView;
+  if (ui.tab === 'jadual' && !isStudent()) ui.tab = 'dashboard';
+  $('#tabs').innerHTML = V.tabsView(ui.tab, isStudent());
+  const view = { dashboard: V.dashboardView, jadual: V.timetableView, checklist: V.checklistView, kalendar: V.calendarView, cuti: V.holidaysView, tugasan: V.todoView, tetapan: V.settingsView }[ui.tab] || V.dashboardView;
   const main = $('#main');
   main.innerHTML = view(ctx);
   afterRender();
   if (focusMain) main.focus({ preventScroll: true });
+  scheduleReminders();
+  if (isStudent() && photoInfo.key !== currentPhotoKey() && !photoInfo.loading) refreshPhoto();
 }
 
 function defaultCalMonth() {
@@ -148,7 +170,7 @@ function updateDatePreview(form) {
 }
 
 function setTab(tab, push = true) {
-  if (!V.TABS.some((tb) => tb.id === tab)) tab = 'dashboard';
+  if (!V.TABS.some((tb) => tb.id === tab) || (tab === 'jadual' && !isStudent())) tab = 'dashboard';
   ui.tab = tab;
   state.ui.tab = tab;
   persist();
@@ -349,10 +371,12 @@ function editHoliday(key) {
 
 function addHoliday(form) {
   const date = form.date.value;
+  const until = form.until?.value || '';
   const name = form.name.value.trim();
   const err = $('[data-hol-error]');
   if (!D.isValidISO(date)) { err.textContent = t('hol.errPickDate'); form.date.classList.add('invalid'); return; }
   if (!name) { err.textContent = t('hol.errName'); form.name.classList.add('invalid'); return; }
+  if (until && until !== date) return addHolidayRange(form, date, until, name);
   const exists = ctx.holidayList.some((h) => h.date === date && h.name.toLowerCase() === name.toLowerCase());
   if (exists) { err.textContent = t('hol.errExists'); return; }
   state.holidays.custom.push({ id: store.uid(), date, name });
@@ -360,6 +384,23 @@ function addHoliday(form) {
   const already = ctx.hmap.has(date);
   render();
   toast(already ? t('hol.addedSameDate') : t('hol.added', { name }));
+}
+
+/** Several days with one name (e.g. a mid-semester break). Weekend days are skipped. */
+function addHolidayRange(form, from, until, name) {
+  const err = $('[data-hol-error]');
+  if (!D.isValidISO(until) || until < from || D.diffDays(from, until) > 60) { err.textContent = t('hol.errRange'); form.until.classList.add('invalid'); return; }
+  let n = 0;
+  for (const date of D.eachDay(from, until)) {
+    if (state.settings.weekendDays.includes(D.weekday(date))) continue;
+    if (ctx.holidayList.some((h) => h.date === date && h.name.toLowerCase() === name.toLowerCase())) continue;
+    state.holidays.custom.push({ id: store.uid(), date, name });
+    n++;
+  }
+  if (!n) { err.textContent = t('hol.errExists'); return; }
+  persist();
+  render();
+  toast(t('hol.addedRange', { name, n }));
 }
 
 function importHolidays(text) {
@@ -422,6 +463,17 @@ document.addEventListener('click', (e) => {
   const tf = el.closest('[data-todo-filter]');
   if (tf) { ui.todoFilter = tf.dataset.todoFilter; return render(); }
 
+  const ut = el.closest('[data-user-type]');
+  if (ut) return chooseUserType(ut.dataset.userType);
+  const rt = el.closest('[data-reg-type]');
+  if (rt) return showAuth('register', { ...keepAuthFields(), userType: rt.dataset.regType });
+  const tday = el.closest('[data-tt-day]');
+  if (tday) { ui.ttDay = tday.dataset.ttDay === 'week' ? 'week' : Number(tday.dataset.ttDay); return render(); }
+  const tte = el.closest('[data-tt-edit]');
+  if (tte) return openClassForm(tte.dataset.ttEdit);
+  const ttd = el.closest('[data-tt-del]');
+  if (ttd) return deleteClass(ttd.dataset.ttDel);
+
   const act = el.closest('[data-action]');
   if (act && act.tagName === 'BUTTON') {
     switch (act.dataset.action) {
@@ -464,14 +516,17 @@ document.addEventListener('click', (e) => {
       case 'todo-add': return openTodoForm(null);
       case 'todo-clear-done': return clearDoneTodos();
       case 'todo-show-all': ui.todoFilter = 'all'; ui.todoSearch = ''; return render();
+      case 'tt-add': return openClassForm(null);
+      case 'tt-ics': return exportICS();
+      case 'rem-test': return testReminder();
+      case 'photo-view': return viewPhoto();
+      case 'photo-remove': return removePhoto();
     }
   }
 
   const am = el.closest('[data-auth-mode]');
   if (am) {
-    const email = $('#auth-email')?.value || '';
-    const keep = { studentName: $('#auth-student')?.value ?? authOpts.studentName, company: $('#auth-company')?.value ?? authOpts.company, stateCode: $('#auth-state')?.value ?? authOpts.stateCode };
-    return showAuth(am.dataset.authMode, { email, ...keep });
+    return showAuth(am.dataset.authMode, keepAuthFields());
   }
 
   const f = el.closest('[data-filter]');
@@ -573,6 +628,13 @@ document.addEventListener('change', (e) => {
     el.files[0].text().then((txt) => { $('#import-text').value = txt; importHolidays(txt); });
   } else if (el.matches('[data-action="restore"]') && el.files[0]) {
     restore(el.files[0]);
+  } else if (el.matches('[data-action="rem-toggle"]')) {
+    toggleReminders(el.checked);
+  } else if (el.matches('[data-action="rem-before"]')) {
+    rem.writePrefs({ ...rem.readPrefs(), before: Number(el.value) });
+    render();
+  } else if (el.matches('[data-action="photo-file"]') && el.files[0]) {
+    uploadPhoto(el.files[0]);
   }
 });
 
@@ -671,6 +733,216 @@ async function clearDoneTodos() {
   toast(t('todo.cleared', { n }));
 }
 
+/* ---------- intern / student ---------- */
+function chooseUserType(type) {
+  const next = type === 'student' ? 'student' : 'intern';
+  if (state.settings.userType === next) return;
+  state.settings.userType = next;
+  persist();
+  if (next === 'intern' && ui.tab === 'jadual') ui.tab = 'dashboard';
+  render();
+  toast(next === 'student' ? t('type.toStudent') : t('type.toIntern'));
+}
+
+/* ---------- timetable ---------- */
+function findClass(id) { return state.classes.find((c) => c.id === id) || null; }
+
+function openClassForm(id) {
+  const existing = id ? findClass(id) : null;
+  if (id && !existing) return;
+  openModal({
+    title: existing ? t('tt.editTitle') : t('tt.newTitle'),
+    tone: 'turq',
+    html: V.classFormHTML(existing, ctx),
+    onMount(dlg, close) {
+      const form = dlg.querySelector('[data-class-form]');
+      const err = form.querySelector('[data-err]');
+      const overlapBox = form.querySelector('[data-overlap]');
+      let colorPicked = !!existing;
+      const days = () => (existing ? [Number(form.day.value)] : [...form.querySelectorAll('[name="days"]:checked')].map((i) => Number(i.value)));
+      const pickColor = (c) => { const r = form.querySelector(`[name="color"][value="${c}"]`); if (r) r.checked = true; };
+      if (!existing) pickColor(suggestColor(state.classes, ''));
+      const checkOverlap = () => {
+        const start = form.start.value, end = form.end.value;
+        if (!isTime(start) || !isTime(end) || toMin(end) <= toMin(start)) { overlapBox.hidden = true; return; }
+        const hits = days().flatMap((day) => findOverlaps(state.classes, { id: existing?.id, day, start, end }));
+        overlapBox.hidden = !hits.length;
+        overlapBox.innerHTML = hits.length ? t('tt.overlap', { title: [...new Set(hits.map((c) => `${esc(V.classTitle(c))} (${D.dayShort(c.day)} ${V.fmtRange(c)})`))].join(', ') }) : '';
+      };
+      form.addEventListener('input', (e) => {
+        e.target.classList.remove('invalid');
+        err.textContent = '';
+        if (e.target.name === 'color') colorPicked = true;
+        checkOverlap();
+      });
+      form.addEventListener('change', (e) => {
+        if (e.target.name !== 'subject') return;
+        // Same subject as an existing class: reuse its code, lecturer and colour.
+        const same = state.classes.find((c) => c.subject.toLowerCase() === e.target.value.trim().toLowerCase() && c.id !== existing?.id);
+        if (!same) return;
+        if (!form.code.value) form.code.value = same.code;
+        if (!form.lecturer.value) form.lecturer.value = same.lecturer;
+        if (!colorPicked) pickColor(same.color);
+      });
+      checkOverlap();
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const subject = form.subject.value.trim();
+        const start = form.start.value, end = form.end.value;
+        const chosen = days();
+        if (!subject) { err.textContent = t('tt.errSubject'); form.subject.classList.add('invalid'); form.subject.focus(); return; }
+        if (!chosen.length) { err.textContent = t('tt.fDay') + ' *'; return; }
+        if (!isTime(start) || !isTime(end)) { err.textContent = t('tt.errTime'); (isTime(start) ? form.end : form.start).classList.add('invalid'); return; }
+        if (toMin(end) <= toMin(start)) { err.textContent = t('tt.errOrder'); form.end.classList.add('invalid'); form.end.focus(); return; }
+        const color = form.querySelector('[name="color"]:checked')?.value;
+        const fields = {
+          subject, start, end,
+          code: form.code.value.trim(),
+          kind: form.kind.value,
+          room: form.room.value.trim(),
+          lecturer: form.lecturer.value.trim(),
+          color: CLASS_COLORS.includes(color) ? color : suggestColor(state.classes, subject),
+        };
+        if (existing) {
+          const next = sanitizeClass({ ...existing, ...fields, day: chosen[0] });
+          const i = state.classes.findIndex((c) => c.id === existing.id);
+          if (i >= 0) state.classes[i] = next; else state.classes.push(next); // deleted on another device meanwhile
+        } else {
+          const createdAt = new Date().toISOString();
+          for (const day of chosen) state.classes.push(sanitizeClass({ id: store.newId(), ...fields, day, createdAt }));
+        }
+        persist();
+        close(existing ? 'updated' : chosen.length);
+      });
+    },
+  }).then((res) => {
+    if (!res) return;
+    if (!existing && ui.ttDay !== 'week') {
+      const wd = D.weekday(ctx.today);
+      const added = state.classes[state.classes.length - 1];
+      if (added && added.day !== wd && !state.classes.some((c) => c.day === wd)) ui.ttDay = added.day; // show where it went
+    }
+    render();
+    toast(res === 'updated' ? t('tt.updated') : t('tt.added', { n: res }));
+  });
+}
+
+async function deleteClass(id) {
+  const c = findClass(id);
+  if (!c) return;
+  const ok = await confirmDialog({ title: t('tt.delTitle'), message: t('tt.delMsg', { title: esc(V.classTitle(c)), label: `${D.dayName(c.day)} ${V.fmtRange(c)}` }), confirmText: t('common.delete'), danger: true });
+  if (!ok) return;
+  state.classes = state.classes.filter((x) => x.id !== id);
+  persist();
+  render();
+  toast(t('tt.deleted'));
+}
+
+function exportICS() {
+  const r = ctx.result;
+  if (!r.valid) return toast(t('rem.icsNeedDates'));
+  const { before } = rem.readPrefs();
+  const { ics, events } = buildICS(state.classes, {
+    startDate: state.settings.startDate,
+    endDate: state.settings.endDate,
+    isOff: (d) => ctx.hmap.has(d),
+    before,
+    calName: `${t('rem.calName')} – ${state.settings.studentName || ''}`.replace(/ – $/, ''),
+    kindLabel: (k) => t('tt.k.' + k),
+  });
+  downloadFile(`${getLang() === 'en' ? 'class-timetable' : 'jadual-kelas'}.ics`, ics, 'text/calendar');
+  toast(t('rem.icsDone', { n: events }));
+}
+
+/* ---------- class reminders (this device) ---------- */
+function scheduleReminders() {
+  const prefs = rem.readPrefs();
+  if (screen !== 'app' || !isStudent() || !prefs.on || !state.classes.length || !ctx) { rem.clearAll(); return; }
+  rem.schedule({ classes: state.classes, before: prefs.before, opts: V.classDayOpts(ctx), onFire: fireReminder, now: getNow() });
+}
+
+function reminderText(c, minsLeft) {
+  const where = [c.room && `📍 ${c.room}`, c.lecturer && `👤 ${c.lecturer}`].filter(Boolean).join(' · ');
+  return {
+    title: t('rem.notifTitle', { title: V.classTitle(c), n: minsLeft }),
+    body: t('rem.notifBody', { time: V.fmtRange(c), label: where ? ` · ${where}` : '' }),
+  };
+}
+
+function fireReminder(r) {
+  const mins = Math.max(0, Math.round((r.startAt - getNow().getTime()) / 60000));
+  const { title, body } = reminderText(r.cls, mins);
+  rem.notify(title, { body, tag: r.key });
+  if (!document.hidden) toast(`${title} · ${body}`, 8000);
+}
+
+async function toggleReminders(on) {
+  rem.writePrefs({ ...rem.readPrefs(), on });
+  if (on) {
+    const perm = await rem.requestPermission();
+    toast(perm === 'denied' ? t('rem.blockedToast') : t('rem.on'));
+  } else toast(t('rem.off'));
+  render();
+}
+
+async function testReminder() {
+  const perm = await rem.requestPermission();
+  if (perm === 'granted') rem.notify(t('rem.testTitle'), { body: t('rem.testBody'), tag: 'test' });
+  toast(perm === 'granted' ? t('rem.testTitle') : perm === 'unsupported' ? t('rem.unsupported') : t('rem.blockedToast'), 5000);
+  render();
+}
+
+/* ---------- timetable photo (this device only) ---------- */
+const currentPhotoKey = () => photo.photoKey(mode === 'cloud' ? user?.id : '');
+
+function setPhotoUrl(key, url) {
+  if (photoInfo.url) URL.revokeObjectURL(photoInfo.url);
+  photoInfo = { key, url, loading: false };
+}
+
+async function refreshPhoto() {
+  const key = currentPhotoKey();
+  photoInfo.loading = true;
+  let blob = null;
+  try { blob = await photo.loadPhoto(key); } catch { /* no IndexedDB: no photo */ }
+  setPhotoUrl(key, blob ? URL.createObjectURL(blob) : '');
+  if (screen === 'app' && ui.tab === 'jadual' && blob) renderSoon();
+}
+
+async function uploadPhoto(file) {
+  if (!/^image\//.test(file.type)) return toast(t('ph.notImage'));
+  try {
+    const blob = await photo.shrinkImage(file);
+    const key = currentPhotoKey();
+    await photo.savePhoto(key, blob);
+    setPhotoUrl(key, URL.createObjectURL(blob));
+    render();
+    toast(t('ph.saved'));
+  } catch (e) {
+    console.warn(e);
+    toast(t('ph.failed'));
+  }
+}
+
+async function removePhoto() {
+  const ok = await confirmDialog({ title: t('ph.removeTitle'), message: t('ph.removeMsg'), confirmText: t('ph.remove'), danger: true });
+  if (!ok) return;
+  try { await photo.deletePhoto(currentPhotoKey()); } catch { /* ignore */ }
+  setPhotoUrl(currentPhotoKey(), '');
+  render();
+  toast(t('ph.removed'));
+}
+
+function viewPhoto() {
+  if (!photoInfo.url) return;
+  openModal({
+    title: t('ph.title'),
+    tone: 'turq',
+    html: `<div class="modal-body tt-photo-full"><img src="${photoInfo.url}" alt="${t('ph.title')}">
+      <div class="modal-foot" style="padding:12px 0 0"><a class="btn btn-sm" href="${photoInfo.url}" target="_blank" rel="noopener">${t('ph.openFull')}</a></div></div>`,
+  });
+}
+
 /* ---------- language ---------- */
 /** Apply a language to the interface only (no saving). */
 function applyLanguage(l) {
@@ -693,8 +965,7 @@ function setLanguage(l) {
   if (!changed) return;
   if (screen === 'auth') {
     // keep what was typed on the login / register form
-    const keep = { email: $('#auth-email')?.value ?? authOpts.email, studentName: $('#auth-student')?.value ?? authOpts.studentName, company: $('#auth-company')?.value ?? authOpts.company, stateCode: $('#auth-state')?.value ?? authOpts.stateCode };
-    authOpts = { ...authOpts, ...keep, error: '', message: '' };
+    authOpts = { ...authOpts, ...keepAuthFields(), error: '', message: '' };
   }
   render();
   toast(t('lang.changed'));
@@ -706,13 +977,23 @@ window.addEventListener('hashchange', () => {
 });
 
 // Keep "today" fresh: recalc when the date rolls over or the tab becomes visible.
+let lastClassSig = '';
 function checkDayChange() {
   const now = getToday();
   if (now !== lastToday) {
     lastToday = now;
     ui.calMonth = '';
     render();
+    return;
   }
+  if (screen !== 'app' || !isStudent()) return;
+  // Class status (now / next / done) moves on with the clock.
+  const sig = todaysClasses(state.classes, getNow(), V.classDayOpts(ctx)).map((x) => x.status + Math.floor(Math.max(0, x.minsToStart) / 5)).join();
+  if (sig !== lastClassSig) {
+    lastClassSig = sig;
+    if (['dashboard', 'jadual'].includes(ui.tab)) renderSoon();
+  }
+  scheduleReminders();
 }
 setInterval(checkDayChange, 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDayChange(); });
@@ -741,7 +1022,7 @@ function setSyncInfo(info) {
   const dbChanged = !!syncInfo?.dbUpdate !== !!info?.dbUpdate;
   syncInfo = info;
   // the "database update needed" notices appear / disappear with a re-render
-  if (dbChanged && screen === 'app' && ['tetapan', 'tugasan'].includes(ui.tab)) renderSoon();
+  if (dbChanged && screen === 'app' && ['tetapan', 'tugasan', 'jadual'].includes(ui.tab)) renderSoon();
   const pill = $('#sync-pill');
   if (pill) pill.outerHTML = V.syncPill(info);
   const txt = $('[data-sync-text]');
@@ -758,6 +1039,18 @@ function registerDefaults() {
     studentName: s.studentName && s.studentName !== store.DEFAULT_STUDENT ? s.studentName : '',
     company: s.company && s.company !== store.DEFAULT_COMPANY ? s.company : '',
     stateCode: s.state,
+    userType: s.userType,
+  };
+}
+
+/** What was typed on the login / register form (kept when the form is redrawn). */
+function keepAuthFields() {
+  return {
+    email: $('#auth-email')?.value ?? authOpts.email,
+    studentName: $('#auth-student')?.value ?? authOpts.studentName,
+    company: $('#auth-company')?.value ?? authOpts.company,
+    stateCode: $('#auth-state')?.value ?? authOpts.stateCode,
+    userType: $('[data-form="register"] [name="userType"]')?.value ?? authOpts.userType,
   };
 }
 
@@ -835,7 +1128,7 @@ async function handleAuthSubmit(form) {
       await startCloud(u);
       toast(t('auth.welcomeBack'));
     } else if (kind === 'register') {
-      const { session, user: u } = await cloud.signUp(email, password, { student_name: form.studentName.value.trim().slice(0, 60), company_name: form.company.value.trim().slice(0, 100), state_code: form.stateCode.value });
+      const { session, user: u } = await cloud.signUp(email, password, { student_name: form.studentName.value.trim().slice(0, 60), company_name: form.company.value.trim().slice(0, 100), state_code: form.stateCode.value, user_type: form.userType.value === 'student' ? 'student' : 'intern' });
       if (session) {
         await startCloud(u);
         toast(t('auth.created'));
@@ -935,6 +1228,7 @@ function applySignupNames(rows, u) {
     state.settings.state = st.code;
     state.settings.weekendDays = [...st.weekend];
   }
+  if (['intern', 'student'].includes(meta.user_type) && !state.settings.userType) state.settings.userType = meta.user_type;
 }
 
 async function reconcile(rows) {
@@ -1059,6 +1353,8 @@ async function endCloudSession(clear, message) {
   state = store.defaultState();
   prevNums = {};
   ui.tab = 'dashboard'; // next person starts on the dashboard
+  rem.clearAll();
+  setPhotoUrl('', '');
   history.replaceState(null, '', location.pathname + location.search);
   showAuth('login', { message });
 }
