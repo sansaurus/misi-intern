@@ -105,7 +105,7 @@ export function parseHolidayImport(text) {
     const l = line.trim();
     if (!l || l.startsWith('#') || /^tarikh|^date/i.test(l)) return;
     const m = /^(\d{4}-\d{2}-\d{2})\s*[,;\t]\s*"?(.*?)"?\s*$/.exec(l);
-    if (m && isValidISO(m[1])) items.push({ date: m[1], name: m[2] || t('hol.defaultName') });
+    if (m && isValidISO(m[1])) items.push({ date: m[1], name: (m[2] || '').replace(/""/g, '"').replace(/^'(?=[=+\-@])/, '') || t('hol.defaultName') });
     else errors.push(t('imp.badLine', { n: i + 1, v: l.slice(0, 40) }));
   });
   return { items, errors };

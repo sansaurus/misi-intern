@@ -177,3 +177,32 @@ test('holiday import parser', () => {
   const b = parseHolidayImport('[{"date":"2028-03-01","name":"A"},["2028-03-02","B"]]');
   assert.equal(b.items.length, 2);
 });
+
+test('approved leave / MC is excused: 100% is still reachable; absent days still count', () => {
+  const days = { '2026-12-02': { status: 'leave' }, '2026-12-03': { status: 'leave' } };
+  const end = computeProgress({ ...base, holidays: johor(), days, today: '2027-05-01' });
+  assert.equal(end.leave, 2);
+  assert.equal(end.countable, end.totalWorking - 2);
+  assert.equal(end.completed, end.countable);
+  assert.equal(end.percent, 100);
+  assert.equal(end.milestoneIndex, 4);
+  const absent = computeProgress({ ...base, holidays: johor(), days: { '2026-12-02': { status: 'undone' } }, today: '2027-05-01' });
+  assert.ok(absent.percent < 100, 'an absent day keeps you below 100%');
+  const mid = computeProgress({ ...base, holidays: johor(), days, today: '2026-12-16' });
+  assert.equal(mid.percentExact, (mid.completed / (mid.totalWorking - 2)) * 100);
+});
+
+test('CSV cells that a spreadsheet would run as a formula are neutralised', async () => {
+  const { csvCell } = await import('../js/calc.js');
+  assert.equal(csvCell('=HYPERLINK("http://x")'), `"'=HYPERLINK(""http://x"")"`);
+  assert.equal(csvCell('+60123'), "'+60123");
+  assert.equal(csvCell('@SUM(A1)'), "'@SUM(A1)");
+  assert.equal(csvCell('-cmd'), "'-cmd");
+  assert.equal(csvCell('MC demam'), 'MC demam');
+  assert.equal(csvCell(5), '5');
+  const r = computeProgress({ ...base, holidays: johor(), days: { '2026-12-02': { status: 'done', note: '=1+1' } }, today: '2026-12-16' });
+  assert.ok(buildCSV(r, { DAYS_MS: D.DAYS_MS, title: 'X' }).includes(",'=1+1"));
+  // Re-importing an exported holiday list gives the original name back.
+  const { items } = parseHolidayImport(`2027-01-02,${csvCell('=Cuti')}\n2027-01-03,${csvCell('Hari "A"')}`);
+  assert.deepEqual(items.map((i) => i.name), ['=Cuti', 'Hari "A"']);
+});

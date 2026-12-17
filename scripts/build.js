@@ -47,6 +47,44 @@ export function checkPublicKey(key) {
   }
 }
 
+/**
+ * Netlify `_headers`. The Content-Security-Policy only allows this site, Google Fonts
+ * and this project's Supabase (https + realtime websocket). It applies to the app page
+ * and the service worker; the single-file copy (misi-intern.html) has inline code and
+ * is meant to be opened from disk, so it is left out.
+ */
+export function securityHeaders(url) {
+  const fonts = 'https://fonts.googleapis.com https://fonts.gstatic.com';
+  const cloud = url ? ` ${url} ${url.replace(/^http/, 'ws')}` : '';
+  const csp = [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    'font-src https://fonts.gstatic.com',
+    "img-src 'self' data: blob:",
+    `connect-src 'self' ${fonts}${cloud}`,
+    "worker-src 'self'",
+    "manifest-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+  const all = [
+    'X-Content-Type-Options: nosniff',
+    'X-Frame-Options: DENY',
+    'Referrer-Policy: strict-origin-when-cross-origin',
+    'Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()',
+  ];
+  const block = (path, lines) => `${path}\n${lines.map((l) => `  ${l}`).join('\n')}\n`;
+  return [
+    block('/*', all),
+    block('/', [`Content-Security-Policy: ${csp}`]),
+    block('/index.html', [`Content-Security-Policy: ${csp}`]),
+    block('/sw.js', [`Content-Security-Policy: ${csp}`]),
+  ].join('\n');
+}
+
 export async function buildAll({ dev = false, quiet = false } = {}) {
   const { url, key } = loadEnv();
   checkPublicKey(key);
@@ -100,6 +138,9 @@ export async function buildAll({ dev = false, quiet = false } = {}) {
     .replace('<link rel="stylesheet" href="css/style.css" />', () => `<style>\n${css}\n</style>`)
     .replace('<script type="module" src="js/app.js"></script>', () => `<script>\n${js.replace(/<\/script/gi, '<\\/script')}</script>`);
   await writeFile(join(out, 'misi-intern.html'), single);
+
+  // Security headers for Netlify (and scripts/serve.js, which applies the same file).
+  await writeFile(join(out, '_headers'), securityHeaders(url));
 
   if (!quiet) {
     console.log(`Built dist/ (v${version}) · cloud sync: ${url ? `ON → ${url}` : 'OFF (local-only mode; set SUPABASE_URL + SUPABASE_ANON_KEY to enable)'}`);

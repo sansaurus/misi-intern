@@ -22,7 +22,10 @@ const go = async (today, hash = '#dashboard') => {
 const settle = () => page.waitForTimeout(900); // count-up animations
 const num = async (key) => { await settle(); return parseFloat(await page.textContent(`[data-count="${key}"]`)); };
 const stats = async () => ({ remaining: await num('remaining'), completed: await num('completed'), weeks: await num('weeks'), hols: await num('hols'), percent: await num('percent') });
-const total = async () => (await page.textContent('#card-hari-selesai .stat-unit')).match(/\d+/)[0] * 1;
+// Net working days ("… → 93 hari bersih" on the holidays card).
+const total = async () => (await page.textContent('#card-cuti-umum .stat-sub')).match(/→\s*(\d+)/)[1] * 1;
+// Days that count for progress ("/ 92 hari"): net working days minus approved leave / MC.
+const countable = async () => (await page.textContent('#card-hari-selesai .stat-unit')).match(/\d+/)[0] * 1;
 let passed = 0;
 const step = async (name, fn) => { await fn(); passed++; console.log('  ✔', name); };
 
@@ -79,7 +82,7 @@ await step('3. internship already ended -> Tamat 100%', async () => {
   assert.equal(await page.locator('.ms.done').count(), 4);
 });
 
-await step('milestone advances mid-way (Kapten zone)', async () => {
+await step('milestone advances mid-way (75% zone)', async () => {
   await go('2027-03-15');
   const s = await stats();
   assert.ok(s.percent >= 75 || s.percent >= 50);
@@ -104,7 +107,8 @@ await step('checklist: manual override (missed / leave + note / today done)', as
   const s = await stats();
   assert.equal(s.completed, 12 - 2 + 1);
   assert.equal(s.remaining, 80);
-  assert.match(await page.textContent('#card-hari-selesai'), /Cuti Rehat \/ MC: 1 hari/);
+  assert.match(await page.textContent('#card-hari-selesai'), /Cuti Rehat \/ MC: 1 hari \(tidak dikira\)/);
+  assert.equal(await countable(), (await total()) - 1, 'approved leave comes off the total');
   assert.match(await page.textContent('#card-hari-selesai'), /Tidak hadir: 1 hari/);
 });
 

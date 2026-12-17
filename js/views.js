@@ -206,7 +206,7 @@ export function dashboardView(ctx) {
   }).join('');
 
   const nextMs = MILESTONES[r.milestoneIndex + 1];
-  const daysToNext = nextMs ? Math.max(0, Math.ceil((nextMs.pct / 100) * r.totalWorking) - r.completed) : 0;
+  const daysToNext = nextMs ? Math.max(0, Math.ceil((nextMs.pct / 100) * r.countable) - r.completed) : 0;
 
   const todayEntry = r.days.find((d) => d.isToday);
   const upcomingHols = ctx.holidayList.filter((h) => h.date >= ctx.today).slice(0, 4);
@@ -234,11 +234,11 @@ export function dashboardView(ctx) {
     </article>
     <article class="stat accent-teal" id="card-hari-selesai">
       <div class="stat-head"><div class="stat-label">${t('dash.daysDone')}</div><span class="check-box">${ICONS.checkDark}</span></div>
-      <div class="stat-value"><span class="stat-num" data-count="completed">${r.completed}</span><span class="stat-unit">${t('dash.ofDays', { n: r.totalWorking })}</span></div>
+      <div class="stat-value"><span class="stat-num" data-count="completed">${r.completed}</span><span class="stat-unit">${t('dash.ofDays', { n: r.countable })}</span></div>
       <div class="stat-sub">${t('dash.leave', { n: r.leave })}${r.missed ? `<small>${t('dash.absent', { n: r.missed })}</small>` : ''}</div>
     </article>
     <article class="stat accent-teal" id="card-baki-minggu">
-      <div class="stat-head"><div class="stat-label">${t('dash.weeksLeft')}</div><span class="badge">${esc(MILESTONES[Math.min(r.milestoneIndex + 1, 4)].label.replace('!', ''))}</span></div>
+      <div class="stat-head"><div class="stat-label">${t('dash.weeksLeft')}</div><span class="badge">📅</span></div>
       <div class="stat-value"><span class="stat-num" data-count="weeks" data-dec="${Number.isInteger(r.workingWeeksRemaining) ? 0 : 1}">${fmtNum(r.workingWeeksRemaining)}</span><span class="stat-unit">${t('dash.workWeeks')}</span></div>
       <div class="stat-sub">${weekLine(r)}<small>${t('dash.calWeeksLeft', { n: r.calendarWeeksRemaining, d: r.daysPerWeek })}</small></div>
     </article>
@@ -345,7 +345,7 @@ export function checklistView(ctx) {
   }
   const chip = (id, label) => `<button type="button" class="chip" data-filter="${id}" aria-pressed="${f === id}">${label}</button>`;
   return `<div class="view">
-    <h2 class="section-title">${t('chk.title')} <span class="tag turq">${t('chk.doneOf', { a: r.completed, b: r.totalWorking })}</span></h2>
+    <h2 class="section-title">${t('chk.title')} <span class="tag turq">${t('chk.doneOf', { a: r.completed, b: r.countable })}</span></h2>
     <div class="notice ok">${t('chk.help')}</div>
     <div class="toolbar">
       ${chip('all', t('chk.all'))}${chip('week', t('chk.thisWeek'))}${chip('pending', t('chk.pending'))}${chip('notes', t('chk.notes'))}${chip('manual', t('chk.manual'))}
@@ -360,14 +360,14 @@ export function dayRow(d, ctx) {
   const wdName = D.dayName(d.weekday);
   if (d.type !== 'work') {
     const sub = d.type === 'holiday' ? hnames(d.holidayNames).join(' / ') : d.holidayNames ? `${t('chk.weekend')} · ${hnames(d.holidayNames).join(' / ')}` : t('chk.weekend');
-    return `<div class="day-row off ${d.type} ${d.isToday ? 'is-today' : ''}" data-open-day="${d.date}" role="button" tabindex="0">
+    return `<div class="day-row off ${d.type} ${d.isToday ? 'is-today' : ''}" data-open-day="${d.date}">
       <span class="tick blank"></span>
-      <div class="d-main"><div class="d-title">${wdName}, ${D.formatShort(d.date)}</div><div class="d-sub">${sub}</div>${d.note ? `<div class="d-note">${esc(d.note)}</div>` : ''}</div>
+      <div class="d-main"><button type="button" class="d-title d-open" aria-label="${t('chk.openDay', { date: `${wdName}, ${D.formatShort(d.date)}` })}">${wdName}, ${D.formatShort(d.date)}</button><div class="d-sub">${sub}</div>${d.note ? `<div class="d-note">${esc(d.note)}</div>` : ''}</div>
       <span class="tag ${d.type === 'holiday' ? 'pink' : 'grey'}">${d.type === 'holiday' ? t('chk.holiday') : t('chk.rest')}</span></div>`;
   }
-  return `<div class="day-row state-${d.state} ${d.isToday ? 'is-today' : ''}" data-open-day="${d.date}" role="button" tabindex="0">
+  return `<div class="day-row state-${d.state} ${d.isToday ? 'is-today' : ''}" data-open-day="${d.date}">
     ${tickButton(d, ctx)}
-    <div class="d-main"><div class="d-title">${wdName}, ${D.formatShort(d.date)}${d.isToday ? ` <span class="tag red">${t('chk.today')}</span>` : ''}</div>
+    <div class="d-main"><button type="button" class="d-title d-open" aria-label="${t('chk.openDay', { date: `${wdName}, ${D.formatShort(d.date)}` })}">${wdName}, ${D.formatShort(d.date)}${d.isToday ? ` <span class="tag red">${t('chk.today')}</span>` : ''}</button>
       ${d.note ? `<div class="d-note">${esc(d.note)}</div>` : `<div class="d-sub">${d.manual ? t('chk.markedManual') : d.state === 'done' ? t('chk.auto') : ''}</div>`}</div>
     <div class="d-side"><span class="tag ${tagTone(d.state)}">${dayStateLabel(d.state)}</span></div>
   </div>`;
@@ -720,8 +720,8 @@ export function settingsView(ctx) {
       <section class="card">
         <h3>${t('set.student')}</h3>
         <form data-form="labels" novalidate>
-          <div class="field"><label for="student-input">${t('auth.student')}</label><input class="input" id="student-input" name="studentName" maxlength="60" autocomplete="name" placeholder="Kasukabe" value="${esc(s.studentName)}"></div>
-          <div class="field"><label for="company-input">${t('auth.company')}</label><input class="input" id="company-input" name="company" maxlength="100" autocomplete="organization" placeholder="Tadika Futaba" value="${esc(s.company)}"></div>
+          <div class="field"><label for="student-input">${t('auth.student')}</label><input class="input" id="student-input" name="studentName" maxlength="60" autocomplete="name" placeholder="${t('auth.studentPh')}" value="${esc(s.studentName)}"></div>
+          <div class="field"><label for="company-input">${t('auth.company')}</label><input class="input" id="company-input" name="company" maxlength="100" autocomplete="organization" placeholder="${t('auth.companyPh')}" value="${esc(s.company)}"></div>
         </form>
         <p class="muted small" style="margin:0;font-weight:700">${t('set.studentHelp')}</p>
       </section>

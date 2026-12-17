@@ -269,7 +269,7 @@ button { cursor: pointer; }
 .ms b { display: block; color: var(--black); }
 .ms.done { color: var(--black); }
 .ms.done b::after { content: ' ✓'; color: var(--turq-ink); }
-.ms.upcoming { opacity: .55; }
+.ms.upcoming { color: var(--muted); }
 .ms.current {
   color: var(--black);
 }
@@ -438,6 +438,8 @@ textarea.input { resize: vertical; min-height: 90px; font-weight: 600; }
 .tick.blank { visibility: hidden; }
 .d-main { min-width: 0; }
 .d-title { font-weight: 900; font-size: 15px; }
+.d-open { display: block; width: 100%; background: none; border: 0; padding: 0; margin: 0; font: inherit; font-weight: 900; color: inherit; text-align: left; cursor: pointer; }
+.d-open:focus-visible { outline: 3px solid var(--turq); outline-offset: 3px; border-radius: 6px; }
 .d-sub { font-size: 13px; color: var(--muted); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .d-note { font-size: 13px; font-weight: 600; margin-top: 2px; color: var(--black); overflow-wrap: anywhere; }
 .d-note::before { content: '📝 '; }
@@ -531,12 +533,13 @@ button.cell:hover { transform: scale(1.06); z-index: 2; }
 
 /* ---------- Toast ---------- */
 .toast {
-  position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 140%);
+  position: fixed; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); transform: translate(-50%, calc(100% + 60px));
+  opacity: 0; visibility: hidden; pointer-events: none;
   background: var(--black); color: var(--white); border: 2px solid var(--black);
   border-radius: 14px; padding: 11px 18px; font-weight: 800; box-shadow: 4px 4px 0 var(--pink);
-  transition: transform .3s cubic-bezier(.3, 1.5, .5, 1); z-index: 100; max-width: calc(100vw - 30px); text-align: center;
+  transition: transform .3s cubic-bezier(.3, 1.5, .5, 1), opacity .2s, visibility 0s linear .3s; z-index: 100; max-width: calc(100vw - 30px); text-align: center;
 }
-.toast.show { transform: translate(-50%, 0); }
+.toast.show { transform: translate(-50%, 0); opacity: 1; visibility: visible; pointer-events: auto; transition: transform .3s cubic-bezier(.3, 1.5, .5, 1), opacity .2s, visibility 0s; }
 
 /* ---------- Setup card ---------- */
 .setup { background: var(--white); text-align: left; }

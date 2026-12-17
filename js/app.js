@@ -1,6 +1,6 @@
 // App controller: owns the state, recalculates, renders and handles events.
 import * as D from './dates.js';
-import { computeProgress, validateSettings, buildCSV, dayStateLabel } from './calc.js';
+import { computeProgress, validateSettings, buildCSV, csvCell, dayStateLabel } from './calc.js';
 import { STATES, effectiveHolidays, holidayMap, builtinForState, stateByCode, parseHolidayImport } from './holidays.js';
 import * as store from './store.js';
 import { toast, openModal, confirmDialog, downloadFile, copyText, countUp, esc } from './ui.js';
@@ -176,7 +176,17 @@ function setTab(tab, push = true) {
   persist();
   if (push && location.hash !== '#' + tab) history.replaceState(null, '', '#' + tab);
   render({ focusMain: true });
-  window.scrollTo({ top: Math.min(window.scrollY, $('#tabs').offsetTop), behavior: 'smooth' });
+  // The checklist can be very long: open it at the current week.
+  const week = tab === 'checklist' && ui.filter === 'all' && document.getElementById('week-' + D.startOfWeek(ctx.today));
+  if (week && week.previousElementSibling) scrollToWeek(week);
+  else window.scrollTo({ top: Math.min(window.scrollY, $('#tabs').offsetTop), behavior: 'smooth' });
+}
+
+/** Scroll so a week card sits just below the sticky tab bar. */
+function scrollToWeek(el, behavior = 'auto') {
+  const tabs = $('#tabs');
+  const offset = (getComputedStyle(tabs).position === 'sticky' ? tabs.offsetHeight : 0) + 12;
+  window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - offset, behavior });
 }
 
 /* ---------- actions ---------- */
@@ -439,7 +449,8 @@ async function restore(file) {
     render();
     toast(t('bk.restored'));
   } catch (e) {
-    toast(t('bk.invalid', { msg: e.message }));
+    // JSON parser messages ("Bad control character…") mean nothing to users.
+    toast(e instanceof SyntaxError ? t('bk.damaged') : t('bk.invalid', { msg: e.message }), 4000);
   }
 }
 
@@ -484,7 +495,7 @@ document.addEventListener('click', (e) => {
       case 'backup': return backup();
       case 'jump-week': {
         const el = document.getElementById('week-' + D.startOfWeek(ctx.today));
-        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (el) scrollToWeek(el, 'smooth');
         return;
       }
       case 'weekend-default': state.settings.weekendDays = [6, 0]; persist(); render(); return toast(t('set.weekendToast'));
@@ -493,7 +504,7 @@ document.addEventListener('click', (e) => {
       case 'export-holidays': {
         const rows = ctx.holidayList.map((h) => {
           const name = h.source === 'builtin' ? holidayName(h.name) : h.name;
-          return `${h.date},${/[",]/.test(name) ? `"${name.replace(/"/g, '""')}"` : name}`;
+          return `${h.date},${csvCell(name)}`;
         });
         downloadFile(`${getLang() === 'en' ? 'public-holidays' : 'cuti-umum'}-${ctx.stateInfo.code}.csv`, `\uFEFF${t('csv.date')},${t('csv.name')}\r\n` + rows.join('\r\n'), 'text/csv');
         return toast(t('hol.exported'));
@@ -558,13 +569,6 @@ document.addEventListener('click', (e) => {
 
   const day = el.closest('[data-open-day]');
   if (day && !$('#modal').contains(day)) return openDay(day.dataset.openDay);
-});
-
-document.addEventListener('keydown', (e) => {
-  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-open-day][role="button"]')) {
-    e.preventDefault();
-    openDay(e.target.dataset.openDay);
-  }
 });
 
 document.addEventListener('submit', (e) => {
@@ -1346,7 +1350,11 @@ async function endCloudSession(clear, message) {
     if (clear) sync.clearLocal();
     sync = null;
   }
-  if (clear && user) localStorage.removeItem(store.userCacheKey(user.id));
+  if (clear && user) {
+    localStorage.removeItem(store.userCacheKey(user.id));
+    // The timetable photo is device-only: don't leave it behind on a shared computer.
+    await photo.deletePhoto(photo.photoKey(user.id)).catch(() => {});
+  }
   user = null;
   mode = 'local';
   syncInfo = null;

@@ -257,7 +257,8 @@ await step('every page is English; calculations identical; names stay as typed',
   await page.click('[data-tab="cuti"]');
   assert.match(await page.textContent('#main'), /Christmas Day/);
   await page.click('[data-tab="tetapan"]');
-  assert.equal(await page.inputValue('#student-input'), 'Kasukabe');
+  assert.equal(await page.inputValue('#student-input'), '', 'no placeholder name pretending to be the user');
+  assert.equal(await page.getAttribute('#student-input', 'placeholder'), 'e.g. Ahmad');
   assert.equal(await page.getAttribute('#language-card [data-lang="en"]', 'aria-pressed'), 'true');
   await shot('settings-en-393');
 });

@@ -65,7 +65,7 @@ async function mailLink(email, kind = 'signup') {
   throw new Error(`no ${kind} e-mail for ${email}`);
 }
 /** Register; if the project requires e-mail confirmation, click the link from the e-mail. */
-async function register(p, email, pw = PW, { confirm = true, student = 'Kasukabe', company = 'Tadika Futaba', type = '' } = {}) {
+async function register(p, email, pw = PW, { confirm = true, student = 'Aiman', company = 'Kolej Kasih', type = '' } = {}) {
   await p.click('[data-auth-mode="register"]');
   if (type) await p.click(`[data-reg-type="${type}"]`);
   await p.fill('#auth-student', student);
@@ -120,12 +120,12 @@ await step('auth screen + validation + friendly errors', async () => {
 await step('1. new user registration -> fresh tracker with default names', async () => {
   await register(A.page, U1);
   await A.page.waitForSelector('#setup-form', { timeout: 15000 });
-  assert.equal(await A.page.textContent('#hero-title'), "Misi Intern Kasukabe!");
-  assert.equal(await A.page.textContent('#hero-company'), 'Tadika Futaba');
+  assert.equal(await A.page.textContent('#hero-title'), "Misi Intern Aiman!");
+  assert.equal(await A.page.textContent('#hero-company'), 'Kolej Kasih');
   await synced(A.page);
   const c = await api(U1);
   const { data } = await c.from('profiles').select('student_name, company_name');
-  assert.deepEqual(data, [{ student_name: 'Kasukabe', company_name: 'Tadika Futaba' }], 'exactly one profile row');
+  assert.deepEqual(data, [{ student_name: 'Aiman', company_name: 'Kolej Kasih' }], 'exactly one profile row');
 });
 
 await step('register form: name + organisation required, used for the banner and saved to the cloud', async () => {
@@ -229,8 +229,8 @@ await step('3-6. edit student + company name: banner updates instantly, saved to
   await A.page.click('#setup-form button[type=submit]');
   await A.page.waitForSelector('#card-baki-hari');
   await A.page.click('[data-tab="tetapan"]');
-  assert.equal(await A.page.inputValue('#student-input'), 'Kasukabe');
-  assert.equal(await A.page.inputValue('#company-input'), 'Tadika Futaba');
+  assert.equal(await A.page.inputValue('#student-input'), 'Aiman');
+  assert.equal(await A.page.inputValue('#company-input'), 'Kolej Kasih');
   await A.page.fill('#student-input', 'Ahmad');
   assert.equal(await A.page.textContent('#hero-title'), "Misi Intern Ahmad!", 'immediate update');
   assert.equal(await A.page.evaluate(() => getComputedStyle(document.querySelector('#hero-title')).textTransform), 'uppercase');
@@ -465,7 +465,7 @@ await step('language + tasks come back after logout / login (account setting win
 await step('7-8. second account is completely separate', async () => {
   await register(A.page, U2, PW, { type: 'student' });
   await A.page.waitForSelector('#setup-form', { timeout: 15000 });
-  assert.equal(await A.page.textContent('#hero-title'), 'Misi Semester Kasukabe!', 'no data from the other account; registered as a student');
+  assert.equal(await A.page.textContent('#hero-title'), 'Misi Semester Aiman!', 'no data from the other account; registered as a student');
   assert.ok(await A.page.$('[data-tab="jadual"]'), 'student chosen on the register form');
   await synced(A.page);
   assert.equal((await (await api(U2)).from('user_settings').select('user_type').single()).data.user_type, 'student');
@@ -597,7 +597,7 @@ await step('15. responsive: auth + app, no horizontal scroll (320px, tablet, des
   await R.context.close();
 });
 
-await step('14. full reset (typed confirmation) resets names in the cloud too', async () => {
+await step('14. full reset (typed confirmation) clears names in the cloud too', async () => {
   await B.page.click('[data-tab="tetapan"]');
   await B.page.click('[data-action="reset-all"]');
   await B.page.fill('#confirm-text', 'RESET');
@@ -605,7 +605,7 @@ await step('14. full reset (typed confirmation) resets names in the cloud too', 
   await B.page.waitForSelector('#setup-form');
   await synced(B.page);
   const c = await api(U1);
-  assert.deepEqual((await c.from('profiles').select('student_name, company_name')).data, [{ student_name: 'Kasukabe', company_name: 'Tadika Futaba' }]);
+  assert.deepEqual((await c.from('profiles').select('student_name, company_name')).data, [{ student_name: '', company_name: '' }]);
   assert.deepEqual((await c.from('internships').select('start_date')).data, [{ start_date: null }]);
   assert.deepEqual((await c.from('todos').select('id')).data, [], 'tasks wiped in the cloud');
   assert.ok(['ms', 'en'].includes((await c.from('user_settings').select('language').single()).data.language), 'language kept');

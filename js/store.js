@@ -5,8 +5,10 @@ import { sanitizeClass } from './timetable.js';
 export const STORAGE_KEY = 'internTracker.v1';
 export const userCacheKey = (userId) => `internTracker.v1.user.${userId}`;
 
-export const DEFAULT_STUDENT = 'Kasukabe';
-export const DEFAULT_COMPANY = 'Tadika Futaba';
+export const DEFAULT_STUDENT = '';
+export const DEFAULT_COMPANY = '';
+/** Placeholder names used by earlier versions; treated as "not filled in". */
+const OLD_PLACEHOLDERS = { studentName: 'kasukabe', company: 'tadika futaba' };
 
 export function defaultState() {
   return {
@@ -59,6 +61,7 @@ export function sanitize(raw) {
   delete st.settings.title;
   if (typeof st.settings.studentName !== 'string') st.settings.studentName = DEFAULT_STUDENT;
   if (typeof st.settings.company !== 'string') st.settings.company = DEFAULT_COMPANY;
+  for (const k of ['studentName', 'company']) if (st.settings[k].trim().toLowerCase() === OLD_PLACEHOLDERS[k]) st.settings[k] = '';
   st.version = 2;
   if (!Array.isArray(st.settings.weekendDays)) st.settings.weekendDays = [6, 0];
   st.settings.weekendDays = [...new Set(st.settings.weekendDays.map(Number).filter((n) => n >= 0 && n <= 6))];
@@ -133,7 +136,7 @@ export function save(state, storage = globalThis.localStorage, key = STORAGE_KEY
 export function hasUserData(state) {
   const s = state.settings;
   return !!(s.startDate || s.endDate || Object.keys(state.days).length || state.holidays.custom.length || state.holidays.disabled.length || (state.todos || []).length || (state.classes || []).length
-    || (s.studentName && s.studentName !== DEFAULT_STUDENT) || (s.company && s.company.toLowerCase() !== DEFAULT_COMPANY.toLowerCase()));
+    || !!s.studentName.trim() || !!s.company.trim());
 }
 
 /** Clear daily ticks/notes only; dates, names, holidays, tasks and preferences stay. */

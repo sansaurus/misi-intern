@@ -4,10 +4,10 @@ import { t } from './i18n.js';
 
 export const MILESTONES = [
   { pct: 0, get label() { return t('ms.start'); } },
-  { pct: 25, label: 'Shiro' },
-  { pct: 50, label: 'Chocobi' },
-  { pct: 75, label: 'Kapten' },
-  { pct: 100, label: 'Action Kamen!' },
+  { pct: 25, get label() { return t('ms.25'); } },
+  { pct: 50, get label() { return t('ms.50'); } },
+  { pct: 75, get label() { return t('ms.75'); } },
+  { pct: 100, get label() { return t('ms.100'); } },
 ];
 
 export const STATUS = {
@@ -111,7 +111,10 @@ export function computeProgress({ startDate, endDate, weekendDays = [6, 0], holi
 
   const status = compare(today, startDate) < 0 ? STATUS.NOT_STARTED : compare(today, endDate) > 0 ? STATUS.COMPLETED : STATUS.IN_PROGRESS;
   const daysPerWeek = 7 - weekend.size;
-  const percentExact = (completed / totalWorking) * 100;
+  // Approved leave / MC is excused: it comes off the total, so 100% stays reachable.
+  // Absent ("undone") days still count against you.
+  const countable = totalWorking - leave;
+  const percentExact = countable > 0 ? (completed / countable) * 100 : 100;
   const percent = Math.floor(percentExact * 10) / 10; // never round up to 100 early
 
   // Calendar weeks (Monday-based) for comparison with working weeks.
@@ -142,6 +145,7 @@ export function computeProgress({ startDate, endDate, weekendDays = [6, 0], holi
     holidaysOnWorkdays,
     holidaysOnWeekends,
     totalWorking,
+    countable,
     completed,
     leave,
     missed,
@@ -163,8 +167,13 @@ export function computeProgress({ startDate, endDate, weekendDays = [6, 0], holi
 /** Label of a day state (done / missed / leave / today / upcoming / off). */
 export const dayStateLabel = (state) => t(`day.${state}`);
 
-function csvCell(v) {
-  const s = String(v ?? '');
+/** Text that a spreadsheet would run as a formula (=, +, -, @, tab, CR) gets a leading '. */
+export function csvSafe(v) {
+  return typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+}
+
+export function csvCell(v) {
+  const s = String(csvSafe(v) ?? '');
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

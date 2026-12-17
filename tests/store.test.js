@@ -44,10 +44,16 @@ test('v1 data (title/company) migrates to studentName without losing anything', 
   assert.equal(st.settings.title, undefined);
   assert.equal(st.settings.startDate, '2026-11-30');
   assert.equal(st.days['2026-12-01'].status, 'leave');
+  // The old placeholder names count as "not filled in".
   s.setItem(STORAGE_KEY, JSON.stringify({ settings: { title: 'MISI INTERN KASUKABE!', company: 'TADIKA FUTABA' } }));
-  assert.equal(load(s).settings.studentName, 'Kasukabe');
+  assert.equal(load(s).settings.studentName, '');
+  assert.equal(load(s).settings.company, '');
+  s.setItem(STORAGE_KEY, JSON.stringify({ version: 2, settings: { studentName: 'Kasukabe', company: 'Tadika Futaba' } }));
+  assert.equal(load(s).settings.studentName, '');
+  assert.equal(load(s).settings.company, '');
+  assert.equal(hasUserData(load(s)), false);
   s.setItem(STORAGE_KEY, JSON.stringify({ settings: { title: 'Something else' } }));
-  assert.equal(load(s).settings.studentName, 'Kasukabe');
+  assert.equal(load(s).settings.studentName, '');
 });
 
 test('names survive reset progress, full reset restores defaults; hasUserData', async () => {
@@ -72,7 +78,7 @@ test('per-user cache keys are independent', async () => {
   const b = load(s); b.settings.studentName = 'B'; save(b, s, userCacheKey('u2'));
   assert.equal(load(s, userCacheKey('u1')).settings.studentName, 'A');
   assert.equal(load(s, userCacheKey('u2')).settings.studentName, 'B');
-  assert.equal(load(s).settings.studentName, 'Kasukabe');
+  assert.equal(load(s).settings.studentName, '');
 });
 
 test('build refuses secret / service_role keys', async () => {
